@@ -1,0 +1,168 @@
+// All fish share the animation clock and a horizontally periodic spatial hash.
+class FishWorld {
+  static fish = new Set();
+  static cells = new Map();
+  static width = 0;
+  static columns = 1;
+  static cellHeight = 100;
+  static interval = 1000 / 15;
+  static schoolMergeInterval = 250;
+  static frameId = null;
+  static lastDraw = -Infinity;
+  static lastSchoolMerge = -Infinity;
+
+  static resize(width) {
+    width = Math.max(1, width);
+    if (FishWorld.width === width) return;
+    FishWorld.width = width;
+    FishWorld.columns = Math.max(1, Math.floor(width / FishWorld.cellHeight));
+    FishWorld.cells.clear();
+    for (const fish of FishWorld.fish) {
+      fish.cell = null;
+      FishWorld.index(fish);
+    }
+  }
+
+  static index(fish) {
+    const col = Math.floor(wrapX(fish.x, FishWorld.width) / FishWorld.width * FishWorld.columns);
+    const key = Math.floor(fish.y / FishWorld.cellHeight) * FishWorld.columns + col;
+    if (fish.cell === key) return;
+    FishWorld.unindex(fish);
+    let cell = FishWorld.cells.get(key);
+    if (!cell) FishWorld.cells.set(key, cell = new Set());
+    cell.add(fish);
+    fish.cell = key;
+  }
+
+  static unindex(fish) {
+    const cell = FishWorld.cells.get(fish.cell);
+    if (cell) {
+      cell.delete(fish);
+      if (!cell.size) FishWorld.cells.delete(fish.cell);
+    }
+    fish.cell = null;
+  }
+
+  static *near(x, y, radius, depth) {
+    if (!FishWorld.fish.size) return;
+    const width = FishWorld.width;
+    const columns = FishWorld.columns;
+    const cellWidth = width / columns;
+    const center = wrapX(x, width);
+    const first = Math.floor((center - radius) / cellWidth);
+    const count = Math.min(columns, Math.floor((center + radius) / cellWidth) - first + 1);
+    const lastRow = Math.floor((y + radius) / FishWorld.cellHeight);
+    for (let row = Math.floor((y - radius) / FishWorld.cellHeight); row <= lastRow; row++) {
+      for (let i = 0; i < count; i++) {
+        const cell = FishWorld.cells.get(row * columns + wrapX(first + i, columns));
+        if (!cell) continue;
+        for (const fish of cell) {
+          if (depth !== undefined && fish.depth !== depth) continue;
+          const dx = wrappedDelta(fish.x - x, width), dy = fish.y - y;
+          if (dx * dx + dy * dy <= radius * radius) yield fish;
+        }
+      }
+    }
+  }
+
+  static add(fish, width) {
+    FishWorld.resize(width);
+    FishWorld.fish.add(fish);
+    FishWorld.index(fish);
+    const phase = (fish.smallFishId % 4 + 1) / 4;
+    fish.nextTick = performance.now() + phase * FishWorld.interval;
+    if (FishWorld.frameId === null && !document.hidden) FishWorld.start();
+  }
+
+  static remove(fish) {
+    FishWorld.fish.delete(fish);
+    FishWorld.unindex(fish);
+    if (!FishWorld.fish.size) {
+      FishWorld.stop();
+      FishCanvas.reset();
+    }
+  }
+
+  static start() {
+    if (FishWorld.fish.size && FishWorld.frameId === null) {
+      FishWorld.frameId = requestAnimationFrame(FishWorld.frame);
+    }
+  }
+
+  static stop() {
+    if (FishWorld.frameId != null) cancelAnimationFrame(FishWorld.frameId);
+    FishWorld.frameId = null;
+    FishWorld.lastDraw = -Infinity;
+    FishWorld.lastSchoolMerge = -Infinity;
+  }
+
+  static frame(now) {
+    FishWorld.frameId = null;
+    // High-refresh screens need no more than 60 aquarium draws per second.
+    if (now - FishWorld.lastDraw >= 1000 / 60 - 1) {
+      FishWorld.lastDraw = now;
+      const width = innerWidth, height = innerHeight;
+      FishCanvas.begin(width, height);
+      FishWorld.resize(width);
+      // Read geometry together before changing any drawing or pose.
+      for (const fish of FishWorld.fish) {
+        FishCanvas.prepare(fish);
+        if (fish.measureBody) fish.measureBody(width, height);
+        fish.edgeBounds = !fish.art && (fish.x < 0 || fish.x >= width) ? fishExtent(fish.el) : null;
+      }
+      if (Sardine.school.length) Sardine.step(now);
+      for (const fish of FishWorld.fish) {
+        if (fish.constructor.usesSeparationGrid) continue;
+        if (now >= fish.nextTick) {
+          const x = fish.x, y = fish.y;
+          fish.crossing = null;
+          fish.fromPitch = fishPose(fish)[1];
+          fish.fromPhase = fish.tailPhase ?? fish.finPhase;
+          fish.step(now, false);
+          FishWorld.index(fish);
+          fish.fromX = x;
+          fish.travelX = fish.x - x;
+          if (fish.crossing) fish.travelX = wrappedDelta(fish.travelX, fish.crossing.length);
+          else if (Math.abs(fish.travelX) > width / 2) {
+            fish.fromX = fish.x;
+            fish.travelX = 0;
+          }
+          fish.fromY = y;
+          const missed = Math.floor((now - fish.nextTick) / FishWorld.interval);
+          fish.nextTick += (missed + 1) * FishWorld.interval;
+        }
+        if (fish.fromX !== undefined) {
+          const progress = Math.max(0, Math.min(1, (now - fish.last) / FishWorld.interval));
+          drawFishPose(fish, fish.fromPitch, fish.fromPhase, progress);
+          let x = fish.fromX + fish.travelX * progress;
+          if (fish.crossing) x = fish.crossing.start + wrapX(x - fish.crossing.start, fish.crossing.length);
+          drawFishAt(fish, x, fish.fromY + (fish.y - fish.fromY) * progress);
+        }
+      }
+      if (now - FishWorld.lastSchoolMerge >= FishWorld.schoolMergeInterval) {
+        FishWorld.lastSchoolMerge = now;
+        FishTraits.mergeSchools(width);
+      }
+      FishWorld.updateLighting?.();
+      for (const fish of FishWorld.fish) {
+        if (fish.art) FishCanvas.draw(fish, now);
+      }
+    }
+    FishWorld.start();
+  }
+}
+
+document.addEventListener?.('visibilitychange', () => {
+  if (document.hidden) FishWorld.stop();
+  else {
+    const now = performance.now();
+    Sardine.last = now;
+    Sardine.accumulator = 0;
+    for (const fish of FishWorld.fish) {
+      fish.last = now;
+      fish.fromX = undefined;
+      fish.nextTick = now + (fish.smallFishId % 4 + 1) * FishWorld.interval / 4;
+    }
+    FishWorld.start();
+  }
+});
