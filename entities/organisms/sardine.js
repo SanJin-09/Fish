@@ -58,7 +58,7 @@ class Sardine {
     }
   }
 
-  scatter(dx, dy) {
+  scatter(dx, dy, dz = 0) {
     const oldGroup = this.group;
     oldGroup.delete(this);
     if (oldGroup.mergeLeader === this) delete oldGroup.mergeLeader;
@@ -67,6 +67,7 @@ class Sardine {
     this.regroupTime = 2;
     this.fleeX = dx;
     this.fleeY = dy;
+    this.fleeZ = this.z + dz * this.cruise * this.fleeTime;
     this.state = 'swim';
     this.pauseUntil = this.sprintLeft = 0;
   }
@@ -95,6 +96,7 @@ class Sardine {
   sample(width = window.innerWidth) {
     this.seenX = wrapX(this.x, width);
     this.seenY = this.y;
+    this.seenZ = Depth.zOf(this);
     this.seenDirection = this.direction;
     this.seenSpeed = this.speed;
     this.seenVX = Math.cos(this.direction);
@@ -141,7 +143,7 @@ class Sardine {
 
   distanceTo(other, width) {
     const dx = Math.abs(this.seenX - other.seenX);
-    return Math.hypot(Math.min(dx, width - dx), this.seenY - other.seenY);
+    return Math.hypot(Math.min(dx, width - dx), this.seenY - other.seenY, this.seenZ - other.seenZ);
   }
 
   static updateGroups(school, width) {
@@ -273,6 +275,7 @@ class Sardine {
   }
 
   move(dt, box) {
+    Depth.advance(this, dt, this.fleeTime > 0 ? { z: this.fleeZ } : undefined);
     SmallFish.applyPush(this, dt);
     const step = this.speed * dt;
     this.x += Math.cos(this.direction) * step;
@@ -291,10 +294,9 @@ class Sardine {
     this.fleeTime = Math.max(0, this.fleeTime - dt);
     this.regroupTime = Math.max(0, this.regroupTime - dt);
     const fleeing = this.fleeTime > 0;
-    if (!this.senses || this.id % 4 === Sardine.phase || this.senses.depth !== this.depth) {
+    if (!this.senses || this.id % 4 === Sardine.phase) {
       this.spacingSuspended = FishTraits.spacingTrapped(this, box.width, box.minY, box.maxY);
       this.senses = {
-        depth: this.depth,
         flock: this.flock(others, box.width),
         spacing: SmallFish.separation(this, box.width),
         escape: SmallFish.schoolEscape(this, box.width, now, box.minY, box.maxY),

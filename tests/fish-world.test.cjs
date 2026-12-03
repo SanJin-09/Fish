@@ -16,12 +16,12 @@ function scene() {
     Sardine: { school: [] },
     FishCanvas: { begin() {}, prepare() {}, reset() {} },
   });
-  for (const name of ['fish-traits', 'fish-world']) {
+  for (const name of ['depth', 'tank-view', 'fish-traits', 'fish-world']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../entities', name + '.js'), 'utf8'), context);
   }
   const world = vm.runInContext('FishWorld', context);
   const add = (id, x, y) => {
-    const fish = { smallFishId: id, x, y, depth: id % 3, calls: 0, heading: 0, el: { style: { setProperty() {} } },
+    const fish = { smallFishId: id, x, y, z: id * 17 % 181, calls: 0, heading: 0, el: { style: { setProperty() {} } },
       step(time) { this.calls++; this.last = time; this.x++; } };
     world.add(fish, context.innerWidth);
     return fish;
@@ -46,13 +46,13 @@ test('periodic spatial queries match a scan after moving, resizing and removing 
     world.resize(width);
     for (const x of [-8, 0, width - 2, width + 6]) {
       for (const radius of [25, 110, 600]) {
-        for (const depth of [undefined, 0, 2]) {
+        for (const z of [undefined, 33, 150]) {
           const expected = fish.filter(f => {
             const dx = ((f.x - x) % width + width) % width;
-            return (depth === undefined || depth === f.depth)
-              && Math.hypot(Math.min(dx, width - dx), f.y - 100) <= radius;
+            const dz = z === undefined ? 0 : f.z - z;
+            return Math.min(dx, width - dx) ** 2 + (f.y - 100) ** 2 + dz ** 2 <= radius ** 2;
           });
-          const result = [...world.near(x, 100, radius, depth)];
+          const result = [...world.near(x, 100, radius, z)];
           assert.equal(result.length, expected.length);
           assert.deepEqual(new Set(result), new Set(expected));
         }
@@ -82,4 +82,30 @@ test('one clock spreads 300 AI updates across four frames and idles on hide or r
   assert.equal(frames.size, 0);
   add(301, 12, 50);
   assert.equal(frames.size, 1);
+});
+
+test('spherical queries match a full scan after resize, including depth boundaries and the X seam', () => {
+  const { world, add } = scene();
+  const origin = { x: 0, y: 120, z: 59 };
+  const school = Array.from({ length: 200 }, (_, i) => {
+    const fish = add(i, i * 73 % 530, i * 47 % 420);
+    fish.z = i * 79 % 181;
+    return fish;
+  });
+  for (const width of [513, 87]) {
+    world.resize(width);
+    for (const radius of [0, 7, 40, 100, 230, 600]) {
+      const expected = school.filter(fish => {
+        const dx = Math.abs(fish.x - origin.x) % width;
+        return Math.hypot(Math.min(dx, width - dx), fish.y - origin.y, fish.z - origin.z) <= radius;
+      });
+      assert.deepEqual(new Set(world.around(origin, radius)), new Set(expected));
+    }
+  }
+  const close = add(220, 512, 120), far = add(221, 0, 120);
+  close.z = 61;
+  far.z = 0;
+  assert([...world.around(origin, 3)].includes(close));
+  assert(![...world.around(origin, 3)].includes(far));
+  assert([...world.near(0, 120, 3)].includes(far));
 });

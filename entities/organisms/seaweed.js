@@ -57,27 +57,17 @@ class GiantKelp extends Decoration {
       });
     }
     this.el.style.height = (3 * this.count) + 'em';
-    this.offsets = new Float32Array(this.count);
   }
 
-  // The empty element is the shovel target. Placement and fish habitats use
-  // the same dimensions as the drawing, including before the plant is mounted.
-  box() {
-    if (!this.cachedBox || this.width !== innerWidth || this.height !== innerHeight) {
-      this.width = innerWidth;
-      this.height = innerHeight;
-      const em = Math.min(9, .015 * innerHeight);
-      const width = 3.7 * em, height = 3 * em * this.count;
-      const center = parseFloat(this.el.style.left) * innerWidth / 100;
-      this.cachedBox = { left: center - width / 2, right: center + width / 2, width,
-        top: innerHeight - height, bottom: innerHeight, height };
-    }
-    return this.cachedBox;
+  // Known before mounting, so a rejected placement never allocates a canvas.
+  dimensions() {
+    const em = Math.min(9, .015 * innerHeight);
+    return { width: 3.7 * em, height: 3 * em * this.count };
   }
 
   mount(parent) {
     super.mount(parent);
-    KelpCanvas.add(this, parent);
+    KelpCanvas.add(this);
   }
 
   unmount() {

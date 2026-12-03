@@ -93,10 +93,11 @@ class Blacktip {
     return { w: w * cos + h * sin, h: w * sin + h * cos };
   }
 
-  blocked(x, y, { w, h } = this.footprint(this.pitch)) {
+  blocked(x, y, { w, h } = this.footprint(this.pitch), z = this.z) {
     return y < h || y > innerHeight - h ||
       this.decorations.some(item => {
         const b = item.box();
+        if (Math.abs(z - Depth.zOf(item)) >= Depth.halfThickness(b) + this.bodyHeight * .25) return false;
         return Math.abs(wrappedDelta(x - (b.left + b.right) / 2)) < w + b.width / 2 && y + h > b.top && y - h < b.bottom;
       });
   }
@@ -110,6 +111,7 @@ class Blacktip {
     const columns = [Math.max(w, Math.min(innerWidth - w, this.x)), w, innerWidth - w];
     for (const item of this.decorations) {
       const box = item.box();
+      if (Math.abs(Depth.dz(this, item)) >= Depth.halfThickness(box) + this.bodyHeight * .25) continue;
       columns.push(box.left - w, box.right + w);
     }
     for (const x of columns) {
@@ -121,10 +123,11 @@ class Blacktip {
   startCharge(group) {
     const members = new Set(group);
     const anchor = members.values().next().value;
-    let x = 0, y = 0, vx = 0, vy = 0;
+    let x = 0, y = 0, z = 0, vx = 0, vy = 0;
     for (const fish of members) {
       x += wrappedDelta(fish.x - anchor.x);
       y += fish.y;
+      z += Depth.zOf(fish);
       vx += Math.cos(fish.direction) * fish.speed;
       vy += Math.sin(fish.direction) * fish.speed;
     }
@@ -132,24 +135,32 @@ class Blacktip {
     const dx = wrappedDelta(anchor.x + (x + .25 * vx) / members.size - this.x);
     const dy = (y + .25 * vy) / members.size - this.y;
     const heading = Math.atan2(dy, dx);
-    this.target = { members, startled: new Set(), centerSide: 1, heading, remaining: Math.hypot(dx, dy) + 12 * U };
+    const dz = this.inSpotlight ? 0 : z / members.size - this.z;
+    const distance = Math.hypot(dx, dy, dz);
+    this.target = { members, startled: new Set(), centerSide: 1, heading,
+      planar: distance ? Math.hypot(dx, dy) / distance : 1,
+      vertical: distance ? dz / distance : 0, remaining: distance + 12 * U };
     this.charge = 1 + this.target.remaining / (3.6 * FishTraits.sardine.cruise);
   }
 
   scatterAhead() {
     const run = this.target;
     const fx = Math.cos(run.heading), fy = Math.sin(run.heading);
+    const vx = fx * run.planar, vy = fy * run.planar, vz = run.vertical;
     for (const fish of run.members) {
       if (run.startled.has(fish)) continue;
       const dx = wrappedDelta(fish.x - this.x), dy = fish.y - this.y;
-      const forward = dx * fx + dy * fy, lateral = dy * fx - dx * fy;
-      if (forward < 0 || forward > 20 * U || Math.abs(lateral) > 8 * U) continue;
-      let side = Math.sign(lateral);
-      if (Math.abs(lateral) < .001) {
-        side = run.centerSide;
+      const dz = Depth.dz(fish, this);
+      const forward = dx * vx + dy * vy + dz * vz;
+      if (forward < 0 || forward > 20 * U) continue;
+      const ox = dx - forward * vx, oy = dy - forward * vy, oz = dz - forward * vz;
+      const radial = Math.hypot(ox, oy, oz);
+      if (radial > 8 * U) continue;
+      if (radial > .001) fish.scatter(.35 * vx + ox / radial, .35 * vy + oy / radial, .35 * vz + oz / radial);
+      else {
+        fish.scatter(.35 * vx - run.centerSide * fy, .35 * vy + run.centerSide * fx, .35 * vz);
         run.centerSide *= -1;
       }
-      fish.scatter(.35 * fx - side * fy, .35 * fy + side * fx);
       run.startled.add(fish);
     }
   }
@@ -173,7 +184,7 @@ class Blacktip {
     let closest, distance = 900;
     for (const fish of Sardine.school) {
       if (fish.group.size < 10) continue;
-      const d = Math.hypot(wrappedDelta(fish.x - this.x), fish.y - this.y);
+      const d = Depth.distance(this, fish);
       if (d < distance) { closest = fish; distance = d; }
     }
     if (closest && Math.random() < .2) {
@@ -228,10 +239,19 @@ class Blacktip {
     this.spawnTop = 0;
     const x = this.x, y = this.y;
     SmallFish.applyPush(this, dt);
-    const nx = this.x + dt * this.speed * Math.cos(this.heading);
-    const ny = this.y + dt * this.speed * Math.sin(this.heading);
+    const run = this.inSpotlight ? null : this.target;
+    const travel = dt * this.speed * (run?.planar ?? 1);
+    const nx = this.x + travel * Math.cos(this.heading);
+    const ny = this.y + travel * Math.sin(this.heading);
+    if (!run) {
+      const destination = frightened ? { z: this.frightZ } : this.excursion
+        ? (this.excursion.chasing ? this.excursion.rival : this.excursion) : this.reef;
+      Depth.advance(this, dt, destination);
+    }
+    const nz = this.z + dt * this.speed * (run?.vertical ?? 0);
     this.x = x; this.y = y;
-    if (!this.blocked(nx, ny)) {
+    if (!this.blocked(nx, ny, undefined, nz)) {
+      if (run) Depth.place(this, nz);
       if (this.target) {
         this.scatterAhead();
         this.target.remaining -= this.speed * dt;

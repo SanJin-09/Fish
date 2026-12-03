@@ -20,9 +20,11 @@ function scene(width = 1280, height = 720, seed = 42) {
     },
   });
   const context = vm.createContext({ Math: math, performance: { now: () => 0 },
+    get innerWidth() { return this.window.innerWidth; },
     window: { innerWidth: width, innerHeight: height }, requestAnimationFrame() {},
     document: { createElement: node } });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../entities/depth.js'), 'utf8') + '\n' +
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../entities/tank-view.js'), 'utf8') + '\n' +
+    fs.readFileSync(path.join(__dirname, '../entities/depth.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-canvas.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-world.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-traits.js'), 'utf8') + '\n' +
@@ -31,7 +33,7 @@ function scene(width = 1280, height = 720, seed = 42) {
   const { Sardine, FishTraits, FishWorld } = vm.runInContext('({ Sardine, FishTraits, FishWorld })', context);
   const add = (x, y, direction = 0) => {
     const f = new Sardine({ append() {} });
-    Object.assign(f, { x, y, direction, wander: direction, wanderTarget: direction,
+    Object.assign(f, { x, y, z: 90, goalZ: 90, direction, wander: direction, wanderTarget: direction,
       speed: f.cruise, nextDecision: Infinity });
     f.sample();
     return f;
@@ -102,9 +104,11 @@ test('exactly overlapping fish separate and remain finite', () => {
 test('separation fades smoothly and rear neighbors do not cause braking', () => {
   const { add } = scene();
   const a = add(500, 350), b = add(499, 350);
-  b.depth = (a.depth + 1) % 3;
+  b.z = a.z + 60;
+  b.sample();
   assert.equal(a.flock([a, b]).pressure, 0);
-  b.depth = a.depth;
+  b.z = a.z;
+  b.sample();
   let flock = a.flock([a, b]);
   assert(flock.pressure > 0.9);
   assert.equal(flock.ahead, 0);
@@ -176,21 +180,23 @@ test('each connected school has one leader, including schools crossing the windo
   assert.deepEqual(fish.map(f => f.isSchoolLeader(2000)), [true, false, false, false, true, false]);
 });
 
-test('sardines cap each school at forty and match depth only on admission', () => {
+test('sardines cap each school at forty and aim for the nearest member on admission', () => {
   const { Sardine, add } = scene(2000, 900);
   const fish = Array.from({ length: 82 }, (_, i) => add(500 + i, 400));
   Sardine.buildGrid(Sardine.school);
   assert.deepEqual([...new Set(fish.map(f => f.group))].map(group => group.size), [40, 40, 2]);
   const closest = fish.at(-1);
-  closest.depth = 2;
+  closest.z = 92;
+  closest.sample();
   const arrival = add(closest.x + 2, 400);
-  arrival.depth = 0;
+  arrival.z = 91;
+  arrival.sample();
   Sardine.buildGrid(Sardine.school);
   assert.equal(arrival.group, closest.group);
-  assert.equal(arrival.el.dataset.depth, 'front');
-  closest.depth = 0;
+  assert.equal(arrival.goalZ, 92);
+  closest.z = 90;
   Sardine.buildGrid(Sardine.school);
-  assert.equal(arrival.depth, 2);
+  assert.equal(arrival.z, 91);
   for (const group of [fish[0].group, arrival.group]) {
     const members = [...group].sort((a, b) => a.x - b.x);
     for (const member of members) {

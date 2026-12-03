@@ -59,7 +59,7 @@ class Porcupinefish {
   updateInflation(now) {
     let entered = false;
     const inRange = new Set();
-    for (const other of FishWorld.near(this.x, this.y, this.traits.inflateRadius)) {
+    for (const other of FishWorld.around(this, this.traits.inflateRadius)) {
       if (other.speciesKey === this.speciesKey) continue;
       if (!this.inRange.has(other)) entered = true;
       inRange.add(other);
@@ -77,11 +77,11 @@ class Porcupinefish {
     }
   }
 
-  nearest(x, y) {
+  nearest(x, y, z = this.z) {
     let gap = Infinity, dx = 0, dy = 0;
-    for (const other of FishWorld.near(x, y, FishTraits.smallFish.largeFishClearance + 32, this.depth)) {
-      if (other.depth !== this.depth || other === this || other.traits.tags.includes('medium-fish')) continue;
-      const d = Math.hypot(wrappedDelta(x - other.x), y - other.y);
+    for (const other of FishWorld.near(x, y, FishTraits.smallFish.largeFishClearance + 32, z)) {
+      if (other === this || other.traits.tags.includes('medium-fish')) continue;
+      const d = Math.hypot(wrappedDelta(x - other.x), y - other.y, z - Depth.zOf(other));
       const clearance = other.traits.tags.includes('large-fish') ? FishTraits.smallFishDistanceFrom(other) : this.traits.clearance;
       if (d - clearance >= gap) continue;
       gap = d - clearance;
@@ -95,13 +95,14 @@ class Porcupinefish {
     const y = Math.max(minY, box.top - 12);
     for (const fraction of [.5, .25, .75]) {
       const x = box.left + fraction * box.width;
-      if (this.nearest(x, y).gap >= 0) return { cluster, x, y, distance };
+      if (this.nearest(x, y, Depth.zOf(cluster)).gap >= 0) return { cluster, x, y, distance };
     }
   }
 
   step = (now, draw = true) => {
     const dt = Math.min(.12, (now - this.last) / 1000);
     this.last = now;
+    Depth.advance(this, dt, this.target?.cluster);
     this.updateInflation(now);
     const margin = this.inflatedUntil ? this.inflatedMargin : 8;
     const minY = Math.min(innerHeight, innerHeight * this.traits.minHeightFraction + margin);
@@ -110,9 +111,10 @@ class Porcupinefish {
     this.y = clampY(this.y);
     const threat = this.nearest(this.x, this.y);
     const trapped = threat.gap < 0 && FishTraits.spacingTrapped(this, innerWidth, minY, maxY);
+    if (threat.gap >= 0) this.avoidZ = 0;
     const avoiding = !trapped && threat.gap < 0;
     const unsafePerch = this.target && (!this.habitats.includes(this.target.cluster) ||
-      this.nearest(this.target.x, this.target.y).gap < 0);
+      this.nearest(this.target.x, this.target.y, Depth.zOf(this.target.cluster)).gap < 0);
     if (avoiding || unsafePerch) {
       this.target = null;
       this.fast = false;
@@ -153,7 +155,7 @@ class Porcupinefish {
       const y = this.target.y + 3 * Math.cos(now / 2900);
       const distance = Math.hypot(wrappedDelta(x - this.x), y - this.y);
       angle = Math.atan2(y - this.y, wrappedDelta(x - this.x));
-      if (distance < 12) this.fast = false;
+      if (Math.hypot(distance, Depth.dz(this, this.target.cluster)) < 12) this.fast = false;
       speed = Math.min(this.fast ? this.traits.migrationSpeed : this.traits.cruise, distance);
     } else {
       if (clampY(this.y + 12 * Math.sin(angle)) !== this.y + 12 * Math.sin(angle)) angle = -angle;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-crt="off" data-water="black">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -31,21 +31,19 @@ html {
   --exposure: 97%;
   --stop: 30%;
   --angle: 180deg;
-  --rays: .7;
   --sunlight: 1;
   --twilight: 0;
   --horizon: 255 213 134;
   --shallows: 255 170 140;
   --midwater: 83 214 205;
   --ambient: calc(.60 + .40 * var(--sunlight));
-  --beam-strength: calc(var(--rays) * (.12 + .88 * var(--sunlight)));
 }
 html[data-sun="setting"] {
   --horizon: 255 146 95;
   --shallows: 220 104 157;
   --midwater: 111 95 184;
 }
-body::before, #beam-glyphs {
+html[data-water="color"] body::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -53,7 +51,7 @@ body::before, #beam-glyphs {
   pointer-events: none;
   filter: brightness(calc(var(--exposure) * (.36 + .64 * var(--sunlight) + .20 * var(--twilight))));
 }
-body::before {
+html[data-water="color"] body::before {
   background:
     linear-gradient(to bottom, rgb(var(--horizon) / calc(.94 * var(--twilight))),
       rgb(var(--shallows) / calc(.84 * var(--twilight))) 18%,
@@ -62,50 +60,51 @@ body::before {
     linear-gradient(var(--angle, 180deg), var(--surface, #000) 0%, var(--middle, #000) var(--stop, 40%),
       var(--lower, #000) 72%, var(--bottom, #000) 100%);
 }
-#beam-glyphs {
-  width: 100%; height: 100%;
-  color: color-mix(in srgb, #cdf0ff, rgb(var(--horizon)) calc(100% * var(--twilight)));
-  opacity: var(--beam-strength);
-}
-#toolbar, #catalog { font: 13px/1.5 "Courier New", monospace; color: #c6d9ce; }
+html[data-water="black"] .water-palette { display: none; }
+#aquarium-world { position: absolute; inset: 0; transform-origin: 0 0; isolation: isolate; z-index: 0; }
+.scene-batch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#seabed { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#fish.focusing > .wrapped-sprite { transform-origin: 0 0; zoom: var(--fish-zoom); scale: var(--inverse-zoom); }
+#toolbar, .item-catalog { font: 13px/1.5 "Courier New", monospace; color: #c6d9ce; }
 #toolbar { position: fixed; inset: 12px 12px auto auto; z-index: 4; display: flex; align-items: center; gap: 14px; }
-#toolbar button, #catalog button { font: inherit; cursor: pointer; }
+#toolbar button, .item-catalog button { font: inherit; cursor: pointer; }
 #toolbar button { min-height: 36px; border: 0; background: #070c09; }
-#shovel { width: 12ch; white-space: pre; color: #bec9d4; font-weight: bold; }
-#shovel .shaft { color: #b78b59; }
-#shovel[aria-pressed="true"] { color: #9be9b4; }
-.shoveling { cursor: var(--shovel-cursor); }
-.shoveling #plants > :is(.cluster, .coral-reef) { pointer-events: auto; }
-.silt { position: absolute; z-index: 3; font: bold 12px/1 monospace; pointer-events: none; }
+#paint-surface { position: fixed; inset: 0; z-index: 2; touch-action: none; cursor: crosshair; }
+#brush-circle { position: fixed; border: 1px solid #c4e9ff; border-radius: 50%; box-shadow: 0 0 0 1px #18364c;
+  box-sizing: border-box; transform: translate(-50%,-50%); pointer-events: none; }
+#brush-tools:not([hidden]) { display: flex; }
+#brush-tools { position: fixed; z-index: 4; bottom: 48px; left: 50%; transform: translateX(-50%);
+  align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid #426674; border-radius: 12px;
+  background: #102129ed; color: #dfedf0; white-space: nowrap; font: 13px/1.5 monospace; }
+#brush-tools input { width: min(22vw,100px); accent-color: #9dd0e1; }
+#brush-tools output { min-width: 5ch; }
+#brush-tools button, #activate-brush { cursor: pointer; padding: 6px 9px; border-radius: 8px;
+  color: #d9edf3; background: #253e49; border: 1px solid #658492; }
+#activate-brush { margin: 0; width: 100%; }
 #reset-weed { color: #a2afa7; }
 #open-catalog { padding: 0 12px; color: #88edaa; }
-#toolbar button:hover, #catalog button:hover { background: #192a20; }
-#toolbar :focus-visible, #catalog :focus-visible { outline: 2px solid #99eab5; outline-offset: 2px; }
-#catalog {
+#toolbar button:hover, .item-catalog button:hover { background: #192a20; }
+#toolbar :focus-visible, .item-catalog :focus-visible { outline: 2px solid #99eab5; outline-offset: 2px; }
+.item-catalog {
   position: fixed; inset: 54px 12px auto auto; margin: 0;
   box-sizing: border-box; width: min(296px, calc(100vw - 24px));
   max-height: calc(100dvh - 66px); overflow: auto;
   padding: 14px; border: 1px dashed #587e64; background: #090f0c;
 }
-#catalog header, #category, .catalog-item, #catalog footer { display: flex; align-items: center; }
-#catalog header { justify-content: space-between; margin-bottom: 12px; }
-#catalog h2 { margin: 0; font-size: 15px; color: #dceddf; }
-#catalog .close { color: #adbcaf; background: none; border: 0; padding: 4px; }
-#category { gap: 10px; border-bottom: 1px dashed #3d5143; padding-bottom: 10px; }
-#catalog label { position: relative; cursor: pointer; }
-#catalog label input { position: absolute; opacity: 0; }
-#catalog label:has(:focus-visible) { outline: 2px solid #99eab5; outline-offset: -2px; }
-#category label { padding: 4px 8px; color: #a8b7ae; }
-#category label:has(:checked) { background: #193022; color: #9be9b4; }
-#category label:has(:checked) span::before { content: "["; }
-#category label:has(:checked) span::after { content: "]"; }
+.item-catalog header, .catalog-item, .item-catalog footer { display: flex; align-items: center; }
+.item-catalog header { justify-content: space-between; margin-bottom: 12px; }
+.item-catalog h2 { margin: 0; font-size: 15px; color: #dceddf; }
+.item-catalog .close { color: #adbcaf; background: none; border: 0; padding: 4px; }
+.item-catalog label { position: relative; cursor: pointer; }
+.item-catalog label input { position: absolute; opacity: 0; }
+.item-catalog label:has(:focus-visible) { outline: 2px solid #99eab5; outline-offset: -2px; }
 #items { margin: 8px 0; max-height: 32dvh; overflow: auto; }
 .catalog-item { gap: 8px; padding: 8px 6px; }
 .catalog-item::before { content: " "; width: 1ch; white-space: pre; }
 .catalog-item:has(:checked)::before { content: ">"; color: #9be9b4; }
 .catalog-item:has(:checked), .catalog-item:hover { background: #132219; }
-#catalog footer { justify-content: space-between; gap: 8px; border-top: 1px dashed #3d5143; padding-top: 12px; }
-#catalog small { color: #9aaba0; }
+.item-catalog footer { justify-content: space-between; gap: 8px; border-top: 1px dashed #3d5143; padding-top: 12px; }
+.item-catalog small { color: #9aaba0; }
 #spawn { padding: 6px 12px; border: 1px solid #729e7e; color: #acfac5; background: #14271b; touch-action: manipulation; user-select: none; }
 #lighting { position: fixed; top: 12px; left: 12px; z-index: 5; font: 13px/1.5 "Courier New", monospace; color: #c6d9ce; }
 #lighting summary { width: max-content; padding: 8px 10px; background: #070c09; color: #88edaa; cursor: pointer; }
@@ -118,62 +117,44 @@ body::before {
 #lighting input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 2px 0 0; accent-color: #88edaa; }
 #lighting button { margin-top: 6px; padding: 5px 9px; font: inherit; color: #acfac5; background: #14271b; border: 1px solid #729e7e; cursor: pointer; }
 #lighting :focus-visible { outline: 2px solid #99eab5; outline-offset: 2px; }
-#toolbar button, #catalog button, #catalog .close, #lighting button, #lighting summary {
+#toolbar button, .item-catalog button, .item-catalog .close, #lighting button, #lighting summary {
   border: 1px solid rgb(190 198 210 / 52%);
   border-radius: 18px;
   background: rgb(128 138 152 / 42%);
   backdrop-filter: blur(8px);
   transition: background-color .18s ease, border-color .18s ease, transform .18s ease;
 }
-#toolbar button:not(#shovel), #catalog button, #catalog .close, #lighting button, #lighting summary {
+#toolbar button, .item-catalog button, .item-catalog .close, #lighting button, #lighting summary {
   color: #fff;
 }
-#toolbar button:hover, #catalog button:hover, #lighting button:hover, #lighting summary:hover {
+#toolbar button:hover, .item-catalog button:hover, #lighting button:hover, #lighting summary:hover {
   border-color: rgb(230 235 242 / 76%);
   background: rgb(148 158 172 / 58%);
 }
-#toolbar button:active, #catalog button:active, #lighting button:active, #lighting summary:active {
+#toolbar button:active, .item-catalog button:active, #lighting button:active, #lighting summary:active {
   transform: translateY(1px);
 }
 @media (max-width: 480px) { #hint { max-width: 36vw; } #toolbar { gap: 4px; } #open-catalog { padding: 0 6px; } }
-#plants, #fish, .fish-depth { position: absolute; inset: 0; pointer-events: none; }
-.cluster, .coral-reef { position: absolute; bottom: 0; transform: translateX(-50%); }
-.coral-reef { transform: translateX(-50%) scaleX(var(--reef-facing)); width: 17ch; height: 5em; white-space: pre; font: bold calc(12px * var(--reef-scale, 1))/1 "Courier New", monospace; }
-.coral-reef > span { display: block; width: max-content; transform-origin: top left; }
-.cluster { display: flex; align-items: flex-end; gap: calc(var(--bracket-size) * .12); }
-.cluster::before, .coral-reef::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: .4rem;
-  background: radial-gradient(ellipse at 50% 100%, #123f5566, transparent 72%);
-  pointer-events: none;
+#fish { position: absolute; inset: 0; pointer-events: none; }
+.wrapped-sprite {
+  --visibility: calc(.52 + .40 * var(--proximity, .5));
+  --saturation: calc(.57 + .37 * var(--proximity, .5));
+  --particle-light: calc(.48 + .52 * var(--proximity, .5));
 }
-.plant { display: flex; flex-direction: column; align-items: center; font: var(--bracket-size)/.9 "Courier New", monospace; }
-.cluster.giant-kelp { width: 3.7em; font-size: min(9px, 1.5vh); }
-.kelp-canvas { position: absolute; left: 0; bottom: 0; width: 100%; pointer-events: none; }
-.bracket { display: block; width: .65em; height: .9em; text-align: center; animation: sway 1.1s ease-in-out infinite alternate;
-  color: color-mix(in srgb, #19585b, #94c99a var(--tip-light)); }
-@keyframes sway {
-  from { transform: translateX(-.35em); }
-  to { transform: translateX(.35em); }
-}
-.spark { position: absolute; z-index: 1; font-family: "Courier New", monospace; line-height: 1; pointer-events: none; transform: translate(-50%, -50%); }
-[data-depth="back"] { z-index: 1; --visibility: .52; --saturation: .57; --particle-light: .48; }
-[data-depth="middle"] { z-index: 2; --visibility: .73; --saturation: .78; --particle-light: .73; }
-[data-depth="front"] { z-index: 3; --visibility: .92; --saturation: .94; --particle-light: 1; }
-.cluster, .coral-reef, .wrapped-sprite > :is(.small-fish, .medium-fish, .large-fish) {
+.wrapped-sprite > :is(.small-fish, .medium-fish, .large-fish) {
   opacity: var(--visibility);
   filter: saturate(var(--saturation)) brightness(calc(var(--water-light, .86) * var(--ambient)));
   transition: opacity .5s, filter .5s;
 }
 .wrapped-sprite > :is(.spark, .bubble) { filter: brightness(calc(var(--particle-light) * var(--ambient))); }
-.fish-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wrapped-sprite.baked > :first-child { visibility: hidden; }
+.wrapped-sprite > .fish-canvas { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: none;
+  opacity: var(--visibility); filter: saturate(var(--saturation)) brightness(calc(var(--water-light, .86) * var(--ambient))); }
 .wrapped-sprite { position: absolute; }
 .wrapped-sprite > * { top: 0; }
 .wrapped-sprite > :is(.medium-fish, .large-fish, [data-species]) { transform: var(--fish-pose); }
 .wrapped-sprite > :first-child { left: 0; }
-.wrapped-sprite > :nth-child(2) { left: -100vw; }
+.wrapped-sprite > :nth-child(2):not(.fish-canvas) { left: -100vw; }
 .wrapped-sprite > :nth-child(3) { left: 100vw; }
 .sardine {
   --back: #568f91;
@@ -278,6 +259,17 @@ body::before {
   font: 12px/1.5 "Courier New", monospace;
 }
 @keyframes fade { to { opacity: 0; } }
+#distance-inspector { position: fixed; z-index: 5; left: 12px; bottom: 40px; box-sizing: border-box;
+  width: min(380px, calc(100vw - 24px)); padding: 12px; color: #dcece9; background: #081a20ee;
+  border: 1px solid #46666a; border-radius: 8px; font: 12px/1.5 monospace; }
+#distance-inspector small { float: right; color: #a4c3c1; }
+#distance-inspector p { display: flex; gap: 12px; margin: 8px 0; }
+#distance-inspector select { max-width: 115px; color: inherit; background: #19343b; }
+#distance-inspector canvas { width: 100%; background: #10282e; }
+#distance-inspector output { display: block; }
+.distance-marker { position: fixed; pointer-events: none; z-index: 4; transform: translate(5px, -115%);
+  padding: 1px 4px; border-left: 2px solid currentColor; background: #081a20dc; color: #ffcd80; font: bold 12px/1.3 monospace; }
+.distance-marker:last-of-type { color: #b4fbe0; }
 </style>
 </head>
 <body>
@@ -309,58 +301,67 @@ body::before {
     <feBlend in="red-green" in2="blue-shifted" mode="screen" />
   </filter>
 </svg>
-<canvas id="beam-glyphs" aria-hidden="true"></canvas>
 <details id="lighting">
-  <summary>调色</summary>
+  <summary>时间</summary>
   <form>
     <label class="slider">游戏时间<span id="clock-value"></span><input type="range" id="clock-slider" aria-label="游戏时间" min="0" max="1439" step="1"></label>
-    <div class="swatches">
-      <label>水面<input type="color" name="surface" value="#0ccfb8"></label>
-      <label>中层<input type="color" name="middle" value="#2d8ebe"></label>
-      <label>下层<input type="color" name="lower" value="#1a3175"></label>
-      <label>海底<input type="color" name="bottom" value="#04083e"></label>
+    <div class="water-palette">
+      <div class="swatches">
+        <label>水面<input type="color" name="surface" value="#0ccfb8"></label>
+        <label>中层<input type="color" name="middle" value="#2d8ebe"></label>
+        <label>下层<input type="color" name="lower" value="#1a3175"></label>
+        <label>海底<input type="color" name="bottom" value="#04083e"></label>
+      </div>
+      <label class="slider">背景明暗<span></span><input type="range" name="exposure" min="0" max="180" value="97" data-unit="%"></label>
+      <label class="slider">渐变位置<span></span><input type="range" name="stop" min="10" max="70" value="30" data-unit="%"></label>
+      <label class="slider">渐变方向<span></span><input type="range" name="angle" min="0" max="360" value="180" data-unit="°"></label>
     </div>
-    <label class="slider">背景明暗<span></span><input type="range" name="exposure" min="0" max="180" value="97" data-unit="%"></label>
-    <label class="slider">渐变位置<span></span><input type="range" name="stop" min="10" max="70" value="30" data-unit="%"></label>
-    <label class="slider">渐变方向<span></span><input type="range" name="angle" min="0" max="360" value="180" data-unit="°"></label>
-    <label class="slider">光束强度<span></span><input type="range" name="rays" min="0" max="100" value="70" data-unit="%"></label>
-    <button type="reset">还原背景</button>
+    <button type="reset">还原设置</button>
   </form>
 </details>
 <div id="toolbar" role="group" aria-label="水族箱工具">
-  <button id="shovel" type="button" aria-pressed="false" aria-label="拿起铲子" title="拿起铲子">[ <span>D<span class="shaft">====</span>[)</span> ]</button>
-  <button id="crt-toggle" type="button" aria-pressed="true" aria-label="CRT 效果">[ CRT ]</button>
+  <button hidden id="crt-toggle" type="button" aria-pressed="false" aria-label="CRT 效果">[ CRT ]</button>
   <button id="reset-weed" type="button" aria-label="重置水族箱">[ 重置 ]</button>
-  <button id="open-catalog" type="button" popovertarget="catalog">[ + 添加 ]</button>
+  <button id="open-catalog" type="button" popovertarget="catalog">[ + 鱼类 ]</button>
+  <button type="button" id="open-decor" popovertarget="decor-catalog">[ + 装饰物 ]</button>
 </div>
-<section id="catalog" popover aria-labelledby="catalog-title">
+<section class="item-catalog" id="catalog" popover aria-labelledby="catalog-title">
   <header>
-    <h2 id="catalog-title">投放目录</h2>
+    <h2 id="catalog-title">投放鱼类</h2>
     <button class="close" type="button" popovertarget="catalog" popovertargetaction="hide" aria-label="关闭目录">[x]</button>
   </header>
-  <div id="category" role="radiogroup" aria-label="类别"></div>
   <div id="items" role="radiogroup" aria-label="可投放项目"></div>
   <footer><small>长按连续投放</small><button id="spawn" type="button">[ + 投放 ]</button></footer>
 </section>
-<div id="plants" aria-label="海底装饰物"></div>
-<div id="fish" aria-label="游动的鱼">
-  <div class="fish-depth" data-depth="back"></div>
-  <div class="fish-depth" data-depth="middle"></div>
-  <div class="fish-depth" data-depth="front"></div>
+<section class="item-catalog" id="decor-catalog" popover aria-labelledby="decor-title">
+  <header>
+    <h2 id="decor-title">添加装饰物</h2>
+    <button class="close" type="button" popovertarget="decor-catalog" popovertargetaction="hide" aria-label="关闭装饰物目录">[x]</button>
+  </header>
+  <button type="button" id="activate-brush">岩石 · 笔刷添加</button>
+</section>
+<div id="aquarium-world">
+<canvas id="seabed" aria-label="起伏的字符沙床"></canvas>
+<div id="fish" aria-label="游动的鱼"></div>
 </div>
-<svg width="100%" height="100%" style="position:absolute;inset:0;pointer-events:none" color-interpolation-filters="sRGB" aria-hidden="true">
-  <defs id="fish-light-maps"></defs>
-</svg>
+<div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
+<div id="brush-tools" hidden role="group" aria-label="岩石笔刷">
+  <label for="brush-size">笔刷直径</label>
+  <input id="brush-size" type="range" min="24" max="160" step="4" value="64">
+  <output for="brush-size" id="brush-value"></output>
+  <button type="button" id="finish-brush">完成</button>
+</div>
 <div id="aquarium-clock" title="水族箱时间 · 现实一小时为游戏一天"></div>
 <div id="hint">双击画面全屏 · Esc 退出</div>
 
 <script src="/entities/depth.js"></script>
-<script src="/entities/organisms/decoration.js"></script>
-<script src="/entities/organisms/coral.js"></script>
-<script src="/entities/kelp-canvas.js"></script>
-<script src="/entities/organisms/seaweed.js"></script>
+<script src="/entities/tank-view.js"></script>
+<script src="/entities/reef/landscape.js"></script>
+<script src="/entities/seabed.js"></script>
+<script src="/entities/aquarium-camera.js"></script>
 <script src="/entities/fish-traits.js"></script>
 <script src="/entities/fish-canvas.js"></script>
+<script src="/entities/scene-batch.js"></script>
 <script src="/entities/fish-world.js"></script>
 <script src="/entities/organisms/small-fish.js"></script>
 <script src="/entities/organisms/sardine.js"></script>
@@ -372,10 +373,23 @@ body::before {
 <script src="/entities/organisms/cornetfish.js"></script>
 <script src="/entities/organisms/trevally.js"></script>
 <script src="/entities/organisms/sunfish.js"></script>
-<script src="/entities/effects/spark.js"></script>
 <script src="/entities/effects/bubble.js"></script>
 <script>
 const lightingForm = document.querySelector('#lighting form');
+const exposureSlider = lightingForm.elements.exposure;
+let exposureScale = 1, scheduledExposure = exposureSlider.valueAsNumber;
+function updatePalette() {
+  for (const input of lightingForm.querySelectorAll('.water-palette input')) {
+    const unit = input.dataset.unit || '';
+    document.documentElement.style.setProperty('--' + input.name, input.value + (unit === '°' ? 'deg' : unit));
+    if (unit) input.previousElementSibling.textContent = input.value + unit;
+  }
+}
+lightingForm.addEventListener('input', event => {
+  if (event.target === exposureSlider) exposureScale = exposureSlider.valueAsNumber / scheduledExposure;
+  if (event.target.closest('.water-palette')) updatePalette();
+});
+updatePalette();
 const crtToggle = document.querySelector('#crt-toggle');
 crtToggle.addEventListener('click', () => {
   const enabled = crtToggle.getAttribute('aria-pressed') === 'true';
@@ -383,133 +397,26 @@ crtToggle.addEventListener('click', () => {
   document.documentElement.dataset.crt = enabled ? 'off' : 'on';
 });
 
-function updateLighting() {
-  for (const input of lightingForm.querySelectorAll('input[name]')) {
-    const unit = input.dataset.unit;
-    const value = input.name === 'rays' ? input.value / 100
-      : unit === '°' ? input.value + 'deg'
-        : unit ? input.value + unit : input.value;
-    document.documentElement.style.setProperty('--' + input.name, value);
-    if (unit) input.previousElementSibling.textContent = input.value + unit;
-  }
-  readBeamStyle();
-}
-lightingForm.addEventListener('input', updateLighting);
-lightingForm.addEventListener('reset', () => requestAnimationFrame(updateLighting));
-
 const aquariumClock = document.querySelector('#aquarium-clock');
 const realMsPerGameDay = 3600000;
 const realMsPerGameMinute = realMsPerGameDay / (24 * 60);
-const beamCanvas = document.querySelector('#beam-glyphs');
-const beamContext = beamCanvas.getContext('2d');
-const beamMarks = [];
-const punctuation = '.,;:';
-const beamSlope = .31;
-const beams = [[.08, 2, .81], [.45, 3, .88], [.81, 2, .76]];
-let beamSize, lastBeamFrame, beamFrame, beamMask, beamMaskUrl, tintedBeam;
-let beamDrift = 0;
-let beamStrength, beamColor;
-
-function readBeamStyle() {
-  const style = getComputedStyle(beamCanvas);
-  const strength = Number(style.opacity);
-  if (beamColor !== style.color || beamStrength !== strength) tintedBeam = null;
-  beamStrength = strength;
-  beamColor = style.color;
-  beamContext.fillStyle = beamColor;
+let seabed;
+const rockBed = new RockBed();
+const bedCanvas = document.querySelector('#seabed');
+import('/entities/reef/renderer.js').then(({ ReefRenderer }) => {
+  seabed = new ReefRenderer(bedCanvas,rockBed);
+}).catch(error => {
+  console.warn('三维海床加载失败，已使用二维字符沙床。', error);
+  // A canvas which has acquired WebGL cannot also supply a 2D context.
+  const fallback = bedCanvas.cloneNode(false);
+  bedCanvas.replaceWith(fallback);
+  seabed = new Seabed(fallback,rockBed);
+});
+let sceneryFrame;
+function drawScenery(now) {
+  seabed?.draw(now, FishWorld.sunlight);
+  sceneryFrame = requestAnimationFrame(drawScenery);
 }
-
-// The shafts vary over tens of pixels. Cache their smooth alpha gradient at
-// quarter resolution so moving a fish never has to rasterize a viewport-sized SVG.
-function makeBeamMask(width, height) {
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.ceil(width * 2 / 4));
-  canvas.height = Math.max(1, Math.ceil(height / 4));
-  const ctx = canvas.getContext('2d');
-  ctx.scale(canvas.width / (2 * width), canvas.height / height);
-  ctx.transform(1, 0, beamSlope, 1, 0, 0);
-  const stamp = document.createElement('canvas');
-  stamp.width = 64;
-  stamp.height = 128;
-  const pen = stamp.getContext('2d');
-  const cross = pen.createLinearGradient(0, 0, stamp.width, 0);
-  cross.addColorStop(0, 'transparent');
-  cross.addColorStop(.5, 'rgba(255,255,255,.92)');
-  cross.addColorStop(1, 'transparent');
-  pen.fillStyle = cross;
-  pen.fillRect(0, 0, stamp.width, stamp.height);
-  const fade = pen.createLinearGradient(0, 0, 0, stamp.height);
-  fade.addColorStop(0, 'white');
-  fade.addColorStop(.85, 'rgba(255,255,255,.47)');
-  fade.addColorStop(1, 'transparent');
-  pen.globalCompositeOperation = 'destination-in';
-  pen.fillStyle = fade;
-  pen.fillRect(0, 0, stamp.width, stamp.height);
-  for (const [origin, breadth, reach] of beams) {
-    const half = (breadth + 1) * beamSize * .75;
-    const left = width * origin + beamSize * .3 - half;
-    for (let x = left - Math.ceil((height * beamSlope + half) / width) * width; x < 2 * width; x += width) {
-      ctx.drawImage(stamp, x, 0, 2 * half, reach * height);
-    }
-  }
-  return canvas;
-}
-
-function sizeBeams() {
-  const ratio = Math.min(devicePixelRatio || 1, 2);
-  beamCanvas.width = Math.ceil(innerWidth * ratio);
-  beamCanvas.height = Math.ceil(innerHeight * ratio);
-  beamSize = Math.max(10, Math.min(18, innerHeight / 48));
-  beamMask = makeBeamMask(Math.max(1, innerWidth), Math.max(1, innerHeight));
-  beamMaskUrl = tintedBeam = null;
-  beamContext.setTransform(ratio, 0, 0, ratio, 0, 0);
-  beamContext.font = 'bold ' + beamSize + 'px "Courier New", monospace';
-  beamContext.fillStyle = beamColor;
-  beamMarks.length = 0;
-  for (const [origin, breadth, reach] of beams) {
-    const bottom = Math.max(1, innerHeight * reach);
-    for (let row = 0; row < bottom; row += beamSize * 1.12) {
-      for (let col = -breadth; col <= breadth; col++) {
-        const edge = Math.abs(col) / (breadth + 1);
-        if (Math.random() > .8 * (1 - .65 * edge)) continue;
-        beamMarks.push({
-          origin: innerWidth * origin + col * beamSize * .75,
-          y: row + Math.random() * beamSize * .6, bottom,
-          speed: 3 + Math.random() * 3, ink: 1 - .45 * edge,
-          glyph: Math.floor(Math.random() * 4), changeIn: Math.random() * 6,
-        });
-      }
-    }
-  }
-}
-
-function animateBeams(now) {
-  KelpCanvas.draw(now);
-  const elapsed = now - (lastBeamFrame ?? now);
-  if (lastBeamFrame === undefined || elapsed >= 1000 / 24) {
-    lastBeamFrame = now;
-    const dt = Math.min(elapsed / 1000, .15);
-    beamDrift = (Date.now() + clockOffset) % realMsPerGameDay / realMsPerGameDay * innerWidth;
-    beamContext.clearRect(0, 0, innerWidth, innerHeight);
-    for (const mark of beamMarks) {
-      mark.y = (mark.y + mark.speed * dt) % mark.bottom;
-      mark.changeIn -= dt;
-      if (mark.changeIn <= 0) {
-        mark.glyph = (mark.glyph + 1 + Math.floor(Math.random() * 3)) % 4;
-        mark.changeIn = 2 + Math.random() * 5;
-      }
-      const depth = mark.y / mark.bottom;
-      const x = wrapX(mark.origin + beamDrift + mark.y * beamSlope, innerWidth);
-      beamContext.globalAlpha = (.72 - .46 * depth) * mark.ink * Math.min(1, (1 - depth) * 7);
-      beamContext.fillText(punctuation[mark.glyph], x, mark.y);
-      if (x + beamSize > innerWidth) beamContext.fillText(punctuation[mark.glyph], x - innerWidth, mark.y);
-    }
-  }
-  beamFrame = requestAnimationFrame(animateBeams);
-}
-updateLighting();
-sizeBeams();
-window.addEventListener('resize', sizeBeams);
 const timeSlider = document.querySelector('#clock-slider');
 const clockValue = document.querySelector('#clock-value');
 let clockOffset = Number(sessionStorage.getItem('clockOffset')) || 0;
@@ -521,19 +428,20 @@ timeSlider.addEventListener('input', () => {
   updateAquariumClock();
 });
 lightingForm.addEventListener('reset', () => {
+  exposureScale = 1;
   clockOffset = 0;
   sessionStorage.removeItem('clockOffset');
-  requestAnimationFrame(updateAquariumClock);
+  requestAnimationFrame(() => { updatePalette(); updateAquariumClock(); });
 });
 
 function updateAquariumClock() {
   clearTimeout(clockTimer);
   if (document.hidden) {
-    cancelAnimationFrame(beamFrame);
-    beamFrame = lastBeamFrame = undefined;
+    cancelAnimationFrame(sceneryFrame);
+    sceneryFrame = undefined;
     return;
   }
-  if (beamFrame === undefined) beamFrame = requestAnimationFrame(animateBeams);
+  if (sceneryFrame === undefined) sceneryFrame = requestAnimationFrame(drawScenery);
   const now = Date.now() + clockOffset;
   const minuteOfDay = Math.floor(now / realMsPerGameMinute) % (24 * 60);
   const hour = minuteOfDay / 60;
@@ -550,148 +458,30 @@ function updateAquariumClock() {
   const rise = Math.max(0, Math.min(1, (hour - 5) / 3, (20 - hour) / 3));
   const sunlight = rise * rise * (3 - 2 * rise);
   const style = document.documentElement.style;
-  document.documentElement.dataset.sun = hour < 12 ? 'rising' : 'setting';
-  // Thirty game minutes of staggered lights before each half-past deadline.
-  const kelpNight = Math.max(0, Math.min(30, Math.max(390 - minuteOfDay, minuteOfDay - 1080)));
-  KelpCanvas.night = kelpNight;
-  KelpCanvas.sunlight = sunlight;
-  FishCanvas.ambient = .6 + .4 * sunlight;
+  if (document.documentElement.dataset.water === 'color') {
+    scheduledExposure = 35 + (Number(exposureSlider.defaultValue) - 35) * sunlight;
+    exposureSlider.value = Math.round(scheduledExposure * exposureScale);
+    exposureSlider.previousElementSibling.textContent = exposureSlider.value + '%';
+    style.setProperty('--exposure', exposureSlider.value + '%');
+    style.setProperty('--twilight', (4 * sunlight * (1 - sunlight)).toFixed(4));
+    document.documentElement.dataset.sun = hour < 12 ? 'rising' : 'setting';
+  }
+  FishWorld.sunlight = sunlight;
   style.setProperty('--sunlight', sunlight.toFixed(4));
-  style.setProperty('--twilight', (4 * sunlight * (1 - sunlight)).toFixed(4));
-  readBeamStyle();
   clockTimer = setTimeout(updateAquariumClock, realMsPerGameMinute - now % realMsPerGameMinute);
 }
 
 document.addEventListener('visibilitychange', updateAquariumClock);
 updateAquariumClock();
 
-const plants = document.querySelector('#plants');
 const catalog = document.querySelector('#catalog');
 
 const decorations = [];
-
-const shovel = document.querySelector('#shovel');
-const shovelIcon = shovel.firstElementChild;
-
-function shovelCursor() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 48;
-  const pen = canvas.getContext('2d');
-  pen.translate(24, 24);
-  pen.rotate(3 * Math.PI / 4);
-  pen.font = 'bold 10px monospace';
-  pen.textBaseline = 'middle';
-  let x = -pen.measureText(shovelIcon.textContent).width / 2;
-  for (const char of shovelIcon.textContent) {
-    pen.fillStyle = char === '=' ? '#b78b59' : '#bec9d4';
-    pen.strokeStyle = '#172028';
-    pen.lineWidth = 1.5;
-    pen.strokeText(char, x, 0);
-    pen.fillText(char, x, 0);
-    x += pen.measureText(char).width;
-  }
-  return 'url(' + canvas.toDataURL() + ') 24 24, crosshair';
-}
-
-shovel.addEventListener('click', () => {
-  const held = document.documentElement.classList.toggle('shoveling');
-  if (held && !document.documentElement.style.getPropertyValue('--shovel-cursor')) {
-    document.documentElement.style.setProperty('--shovel-cursor', shovelCursor());
-  }
-  shovel.replaceChildren('[ ', held ? '       ' : shovelIcon, ' ]');
-  shovel.setAttribute('aria-pressed', String(held));
-  shovel.title = held ? '放回铲子' : '拿起铲子';
-  shovel.setAttribute('aria-label', shovel.title);
-});
-
-function scatterSilt(x, y, count) {
-  const grains = ['.', ':', '~', ','];
-  const colors = ['#abc7c7', '#739597', '#78868a', '#99867e'];
-  const current = (Math.random() < .5 ? -1 : 1) * (4 + Math.random() * 4);
-  for (let i = 0; i < count; i++) {
-    const weight = Math.random();
-    const grain = document.createElement('span');
-    grain.className = 'silt';
-    grain.setAttribute('aria-hidden', 'true');
-    grain.textContent = grains[i % grains.length];
-    grain.style.color = colors[Math.floor(Math.random() * colors.length)];
-    grain.style.fontSize = (8 + 5 * weight) + 'px';
-    grain.style.left = (x + (Math.random() - .5) * 10) + 'px';
-    grain.style.top = (y - Math.random() * 4) + 'px';
-    plants.append(grain);
-
-    const spread = (Math.random() - .5) * 48;
-    const height = 16 + 14 * (1 - weight) + Math.random() * 16;
-    const rise = .36 + Math.random() * .28;
-    const fall = 4.56 - 1.2 * weight;
-    const duration = rise + fall;
-    const phase = Math.random() * Math.PI * 2;
-    const frames = [];
-    for (let sample = 0; sample <= 32; sample++) {
-      // Sample the quick initial lift more closely than the slow settling.
-      const offset = (sample / 32) ** 1.5;
-      const time = offset * duration;
-      const lift = Math.min(time / rise, 1);
-      const settling = Math.max(0, time - rise);
-      const progress = Math.min(1, settling / fall);
-      const flow = Math.sin(phase + time * 1.8) - Math.sin(phase);
-      const dx = spread * (1 - Math.exp(-4 * time)) + current * time + (5 - 3 * weight) * flow;
-      // Both vertical velocities reach zero at the crest. Water drag then
-      // brings the grain gradually up to its size-dependent sinking speed.
-      const sink = (5 + 7 * weight) * (settling - .55 * (1 - Math.exp(-settling / .55)));
-      const dy = -height * lift * (2 - lift) + sink;
-      const tilt = 10 * flow;
-      const fade = (1 - progress) ** 2 * (1 + 2 * progress);
-      frames.push({ offset, transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px) rotate(${tilt}deg)`,
-        opacity: (.62 + .23 * weight) * fade });
-    }
-    const motion = grain.animate(frames, { duration: duration * 1000, fill: 'forwards' });
-    motion.onfinish = () => grain.remove();
-  }
-}
-
-plants.addEventListener('click', event => {
-  if (!document.documentElement.classList.contains('shoveling')) return;
-  const el = event.target.closest('.cluster, .coral-reef');
-  const index = decorations.findIndex(item => item.el === el);
-  if (index < 0) return;
-  const [removed] = decorations.splice(index, 1);
-  const count = Decoration.particleCount(removed.box());
-  removed.unmount();
-  for (const group of Clownfish.groups) {
-    if (group.habitat !== removed && group.destination !== removed) continue;
-    if (group.habitat === removed) group.habitat = null;
-    if (group.destination === removed) group.destination = null;
-    if (!group.destination) {
-      for (const fish of group) {
-        fish.remaining = 0;
-        fish.resting = true;
-      }
-    }
-  }
-  scatterSilt(event.clientX, event.clientY, count);
-});
-
-function addDecoration(create) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const item = create();
-    // A kelp footprint is known before insertion. Failed attempts in a full
-    // bed must not invalidate its GPU buffers or force a layout.
-    if (!(item instanceof GiantKelp)) item.mount(plants);
-    const box = item.box();
-    if (box.left >= 0 && box.right <= innerWidth && !decorations.some(other => item.hits(other))) {
-      if (!item.el.parentNode) item.mount(plants);
-      decorations.push(item);
-      SparkBurst.at(item, plants);
-      return;
-    }
-    if (item.el.parentNode) item.unmount();
-  }
-}
-
 function resetScene() {
-  for (const decoration of decorations) decoration.unmount();
-  decorations.length = 0;
+  finishBrush();
+  rockBed.clear();
+  FishWorld.camera.restore();
+  FishWorld.camera.seen.clear();
   Sardine.clear();
   Clownfish.clear();
   Porcupinefish.clear();
@@ -701,11 +491,8 @@ function resetScene() {
   Grouper.clear();
   Cornetfish.clear();
   Trevally.clear();
-  SparkBurst.clear();
   BubbleBurst.clear();
-  plants.replaceChildren();
-  for (const layer of Depth.fishLayers) layer.replaceChildren();
-  FishWorld.updateLighting();
+  fishLayer.replaceChildren();
 }
 
 function bindHoldToAdd(button, add) {
@@ -750,215 +537,107 @@ function bindHoldToAdd(button, add) {
 }
 
 const fishLayer = document.querySelector('#fish');
-Depth.fishLayers = [...fishLayer.querySelectorAll('.fish-depth')];
-const svgNamespace = 'http://www.w3.org/2000/svg';
-const lightDefs = document.querySelector('#fish-light-maps');
-function lightNode(name, attributes = {}) {
-  const node = document.createElementNS(svgNamespace, name);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  return node;
+FishWorld.camera = new AquariumCamera(document.querySelector('#aquarium-world'));
+function releaseFish(fish) {
+  finishBrush();
+  FishWorld.camera.introduce(fish);
+  BubbleBurst.at(fish, fishLayer);
 }
 
-const fishLightGain = 2;
-const kelpSpot = document.createElement('canvas');
-kelpSpot.width = kelpSpot.height = 64;
-const spotPen = kelpSpot.getContext('2d');
-const spotGradient = spotPen.createRadialGradient(32, 32, 0, 32, 32, 32);
-spotGradient.addColorStop(0, 'rgba(240,255,192,.92)');
-spotGradient.addColorStop(.4, 'rgba(216,255,166,.57)');
-spotGradient.addColorStop(1, 'rgba(199,255,148,0)');
-spotPen.fillStyle = spotGradient;
-spotPen.fillRect(0, 0, 64, 64);
-const kelpSpotImage = kelpSpot.toDataURL();
-let canvasLights = [[], [], []];
-
-FishWorld.paintCanvasLights = () => {
-  if (!tintedBeam) {
-    tintedBeam = document.createElement('canvas');
-    tintedBeam.width = beamMask.width;
-    tintedBeam.height = beamMask.height;
-    const ctx = tintedBeam.getContext('2d');
-    const gain = fishLightGain * beamStrength;
-    ctx.globalAlpha = Math.min(1, gain);
-    ctx.drawImage(beamMask, 0, 0);
-    if (gain > 1) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = gain - 1;
-      ctx.drawImage(beamMask, 0, 0);
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-in';
-    ctx.fillStyle = beamColor;
-    ctx.fillRect(0, 0, tintedBeam.width, tintedBeam.height);
-  }
-  FishCanvas.layers.forEach((ctx, depth) => {
-    ctx.setTransform(FishCanvas.pixelRatio, 0, 0, FishCanvas.pixelRatio, 0, 0);
-    ctx.filter = 'none';
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = 1;
-    ctx.drawImage(tintedBeam, beamDrift - innerWidth, 0, 2 * innerWidth, innerHeight);
-    const radius = 5 * U;
-    for (const [x, y, opacity] of canvasLights[depth]) {
-      ctx.globalAlpha = Math.min(1, fishLightGain * opacity);
-      ctx.drawImage(kelpSpot, x - radius, y - radius, 2 * radius, 2 * radius);
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-  });
-};
-const fishLightMaps = Depth.fishLayers.map(layer => {
-  const filter = lightNode('filter', { id: 'fish-light-' + layer.dataset.depth, filterUnits: 'userSpaceOnUse' });
-  const image = lightNode('feImage', { y: 0, preserveAspectRatio: 'none', result: 'beam-mask' });
-  const tint = lightNode('feFlood');
-  const shaft = lightNode('feComposite', { in2: 'beam-mask', operator: 'in' });
-  const transfer = lightNode('feComponentTransfer', { result: 'beam' });
-  const alpha = lightNode('feFuncA', { type: 'linear' });
-  transfer.append(alpha);
-  const paint = lightNode('feComposite', { in2: 'SourceGraphic', operator: 'atop' });
-  filter.append(image, tint, shaft, transfer, paint);
-  lightDefs.append(filter);
-  return { layer, filter, image, tint, alpha, paint, spots: [] };
+const paintSurface = document.querySelector('#paint-surface');
+const brushTools = document.querySelector('#brush-tools');
+const circle = document.querySelector('#brush-circle');
+const brushSize = document.querySelector('#brush-size');
+let stroke;
+function updateBrushSize() {
+  circle.style.width = circle.style.height = brushSize.value+'px';
+  document.querySelector('#brush-value').value = brushSize.value+' px';
+}
+updateBrushSize();
+brushSize.addEventListener('input',updateBrushSize);
+document.querySelector('#activate-brush').addEventListener('click',() => {
+  document.querySelector('#decor-catalog').hidePopover();
+  paintSurface.hidden = brushTools.hidden = false;
+  brushSize.focus();
 });
-
-function addFishLight(paint, index) {
-  const radius = 5 * U;
-  const image = lightNode('feImage', { href: kelpSpotImage, width: 2 * radius, height: 2 * radius });
-  const transfer = lightNode('feComponentTransfer');
-  const alpha = lightNode('feFuncA', { type: 'linear' });
-  transfer.append(alpha);
-  const composite = lightNode('feBlend', {
-    mode: 'screen', in2: index ? 'lit-' + (index - 1) : 'beam', result: 'lit-' + index
-  });
-  paint.before(image, transfer, composite);
-  return { image, transfer, alpha, composite, radius };
+function finishBrush() {
+  if (stroke && paintSurface.hasPointerCapture(stroke.id)) paintSurface.releasePointerCapture(stroke.id);
+  stroke = null;
+  paintSurface.hidden = brushTools.hidden = circle.hidden = true;
 }
-
-// Cover the rotated sprite, including animated fins. Only measure again when
-// the viewport or the puffer's silhouette changes, never for ordinary motion.
-function fishLightRadius(fish) {
-  if (fish.art) return Math.hypot(fish.art.w, fish.art.h) / 2;
-  const inflated = Boolean(fish.inflatedUntil);
-  const bounds = fish.lightBounds;
-  if (bounds && bounds.width === innerWidth && bounds.height === innerHeight && bounds.inflated === inflated) return bounds.radius;
-  const body = fish.el.firstElementChild;
-  const radius = Math.ceil(Math.hypot(body.offsetWidth, body.offsetHeight) * .85 + 8);
-  fish.lightBounds = { width: innerWidth, height: innerHeight, inflated, radius };
-  return radius;
+document.querySelector('#finish-brush').addEventListener('click',finishBrush);
+document.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && !paintSurface.hidden) finishBrush();
+});
+function stampAt(x,y) {
+  if (!seabed?.field) return;
+  const camera = FishWorld.camera, p = camera.worldPoint(x,y);
+  rockBed.stamp(TankView.forSize(),seabed.field,p.x,p.y,brushSize.valueAsNumber/2,camera.scale);
 }
-
-FishWorld.updateLighting = (now = performance.now()) => {
-  const nearbyFish = [[], [], []];
-  const bounds = Depth.layers.map(() => ({ left: innerWidth, right: 0, top: innerHeight, bottom: 0 }));
-  for (const fish of FishWorld.fish) {
-    if (fish.el.style.visibility === 'hidden') continue;
-    const box = bounds[fish.depth], radius = fishLightRadius(fish);
-    const x = fish.drawX ?? fish.x, y = fish.drawY ?? fish.y;
-    nearbyFish[fish.depth].push({ x, y, reach: radius + 5 * U });
-    if (fish.art) continue;
-    box.left = Math.min(box.left, x - radius);
-    box.right = Math.max(box.right, x + radius);
-    box.top = Math.min(box.top, y - radius);
-    box.bottom = Math.max(box.bottom, y + radius);
+function moveCircle(event) {
+  circle.hidden = false;
+  circle.style.left = event.clientX+'px';
+  circle.style.top = event.clientY+'px';
+}
+paintSurface.addEventListener('pointerdown',event => {
+  if (!event.isPrimary || event.button !== 0 || stroke) return;
+  event.preventDefault();
+  moveCircle(event);
+  paintSurface.setPointerCapture(event.pointerId);
+  stroke = {id:event.pointerId,x:event.clientX,y:event.clientY};
+  stampAt(stroke.x,stroke.y);
+});
+function extendStroke(event) {
+  if (!event.isPrimary) return;
+  moveCircle(event);
+  if (stroke?.id !== event.pointerId) return;
+  const dx = event.clientX-stroke.x, dy = event.clientY-stroke.y;
+  const distance = Math.hypot(dx,dy), step = Math.max(8,brushSize.valueAsNumber*.35);
+  for (let n=1; n<=Math.floor(distance/step); n++) {
+    stroke.x += step*dx/distance;
+    stroke.y += step*dy/distance;
+    stampAt(stroke.x,stroke.y);
   }
-  const lights = [[], [], []];
-  for (const [depth, layer] of KelpCanvas.layers) {
-    const fish = nearbyFish[depth];
-    if (!fish.length || !KelpCanvas.night) continue;
-    for (const plant of layer.plants) {
-      const em = Math.min(9, .015 * innerHeight);
-      const left = plant.box().left;
-      for (const star of plant.stars) {
-        if (KelpCanvas.night <= star.threshold) continue;
-        const sway = star.level ? -.35 * em * Math.cos(now * KelpCanvas.frequency +
-          plant.phase - (star.level - 1) * KelpCanvas.phaseStep) : 0;
-        const x = left + 2.45 * em + sway, y = innerHeight - (star.level + .5) * 3 * em;
-        if (fish.some(f => Math.abs(f.x - x) < f.reach && Math.abs(f.y - y) < f.reach))
-          lights[depth].push([x, y, .69 - .31 * Math.cos(now * star.speed + star.phase)]);
-      }
-    }
-  }
-  canvasLights = lights;
-  const slope = (fishLightGain * beamStrength).toFixed(3);
-  const beamX = (beamDrift - innerWidth).toFixed(1);
-  fishLightMaps.forEach((map, depth) => {
-    const { layer, filter, image, tint, alpha, paint, spots } = map;
-    // Round out to tiles so a swimming fish can move between updates of the
-    // filter region. Keep the mask and kelp sources in viewport coordinates.
-    const box = bounds[depth], tile = 64;
-    const x = Math.max(0, Math.floor(box.left / tile) * tile);
-    const y = Math.max(0, Math.floor(box.top / tile) * tile);
-    const w = Math.min(innerWidth, Math.ceil(box.right / tile) * tile) - x;
-    const h = Math.min(innerHeight, Math.ceil(box.bottom / tile) * tile) - y;
-    if (w <= 0 || h <= 0 || !(beamStrength || lights[depth].length)) {
-      if (layer.style.filter) layer.style.removeProperty('filter');
-      return;
-    }
-    if (map.x !== x || map.y !== y || map.w !== w || map.h !== h) {
-      filter.setAttribute('x', x);
-      filter.setAttribute('y', y);
-      filter.setAttribute('width', w);
-      filter.setAttribute('height', h);
-      Object.assign(map, { x, y, w, h });
-    }
-    if (map.mask !== beamMask) {
-      map.mask = beamMask;
-      image.setAttribute('href', beamMaskUrl ??= beamMask.toDataURL());
-      image.setAttribute('width', 2 * innerWidth);
-      image.setAttribute('height', innerHeight);
-    }
-    if (image.getAttribute('x') !== beamX) image.setAttribute('x', beamX);
-    if (tint.getAttribute('flood-color') !== beamColor) tint.setAttribute('flood-color', beamColor);
-    if (alpha.getAttribute('slope') !== slope) alpha.setAttribute('slope', slope);
-    const sources = lights[depth];
-    while (spots.length > sources.length) {
-      const { image, transfer, composite } = spots.pop();
-      image.remove();
-      transfer.remove();
-      composite.remove();
-    }
-    sources.forEach(([x, y, opacity], i) => {
-      const spot = spots[i] ?? (spots[i] = addFishLight(paint, i));
-      spot.image.setAttribute('x', (x - spot.radius).toFixed(1));
-      spot.image.setAttribute('y', (y - spot.radius).toFixed(1));
-      spot.alpha.setAttribute('slope', (fishLightGain * opacity).toFixed(3));
-    });
-    if (!layer.style.filter) layer.style.filter = 'url(#' + filter.id + ')';
-  });
-};
+}
+paintSurface.addEventListener('pointermove',extendStroke);
+paintSurface.addEventListener('pointerup',event => {
+  if (stroke?.id !== event.pointerId) return;
+  extendStroke(event);
+  stroke = null;
+});
+function endStroke(event) {
+  if (stroke?.id === event.pointerId) stroke = null;
+  circle.hidden = true;
+}
+window.addEventListener('pointerup',endStroke);
+window.addEventListener('pointercancel',endStroke);
+paintSurface.addEventListener('pointerleave',() => { circle.hidden = true; });
+window.addEventListener('blur',finishBrush);
 
 const inventory = [
-  { category: '鱼类', name: '沙丁鱼',
-    spawn: () => BubbleBurst.at(new Sardine(fishLayer), fishLayer) },
+  { name: '沙丁鱼',
+    spawn: () => releaseFish(new Sardine(fishLayer)) },
   ...Clownfish.species.map(species => ({
-    category: '鱼类', name: species.name, species,
-    spawn: () => BubbleBurst.at(Clownfish.add(fishLayer, decorations, species), fishLayer),
+    name: species.name, species,
+    spawn: () => releaseFish(Clownfish.add(fishLayer, decorations, species)),
   })),
-  { category: '鱼类', name: '浪人鲹', glyph: '<O::)==<#', color: '#758792',
-    spawn: () => BubbleBurst.at(new Trevally(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: '康氏马鞭鱼',
-    spawn: () => BubbleBurst.at(new Cornetfish(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: '阿拉巴石斑鱼',
-    spawn: () => BubbleBurst.at(new Grouper(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: '鲯鳅',
-    spawn: () => BubbleBurst.at(new MahiMahi(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: '翻车鱼',
-    spawn: () => BubbleBurst.at(new Sunfish(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: '黑鳍礁鲨',
-    spawn: () => BubbleBurst.at(new Blacktip(fishLayer, decorations), fishLayer) },
-  { category: '鱼类', name: Porcupinefish.species.name, species: Porcupinefish.species,
-    spawn: () => BubbleBurst.at(new Porcupinefish(fishLayer, decorations), fishLayer) },
-  { category: '装饰物', name: '水草', spawn: () => addDecoration(() => new SeaweedCluster(SeaweedCluster.randomSpec())) },
-  { category: '装饰物', name: '巨型海带', spawn: () => addDecoration(() => new GiantKelp()) },
-  { category: '装饰物', name: '珊瑚礁',
-    spawn: () => {
-      const type = CoralReef.types[Math.floor(Math.random() * CoralReef.types.length)];
-      addDecoration(() => new CoralReef(type));
-    } },
+  { name: '浪人鲹', glyph: '<O::)==<#', color: '#758792',
+    spawn: () => releaseFish(new Trevally(fishLayer, decorations)) },
+  { name: '康氏马鞭鱼',
+    spawn: () => releaseFish(new Cornetfish(fishLayer, decorations)) },
+  { name: '阿拉巴石斑鱼',
+    spawn: () => releaseFish(new Grouper(fishLayer, decorations)) },
+  { name: '鲯鳅',
+    spawn: () => releaseFish(new MahiMahi(fishLayer, decorations)) },
+  { name: '翻车鱼',
+    spawn: () => releaseFish(new Sunfish(fishLayer, decorations)) },
+  { name: '黑鳍礁鲨',
+    spawn: () => releaseFish(new Blacktip(fishLayer, decorations)) },
+  { name: Porcupinefish.species.name, species: Porcupinefish.species,
+    spawn: () => releaseFish(new Porcupinefish(fishLayer, decorations)) },
 ];
-const categories = document.querySelector('#category');
 const items = document.querySelector('#items');
 const spawn = document.querySelector('#spawn');
-const selections = new Map();
 let selected;
 
 function radioLabel(group, text, checked, choose) {
@@ -974,39 +653,33 @@ function radioLabel(group, text, checked, choose) {
   return label;
 }
 
-function showCategory(category) {
-  const entries = inventory.filter(item => item.category === category);
-  function select(item) {
-    selected = item;
-    selections.set(category, item);
-    spawn.setAttribute('aria-label', '投放' + item.name);
-  }
-  select(selections.get(category) || entries[0]);
-  items.replaceChildren();
-  for (const item of entries) {
-    const row = radioLabel('item', item.name, item === selected, () => select(item));
-    row.className = 'catalog-item';
-    items.append(row);
-  }
+function selectFish(item) {
+  selected = item;
+  spawn.setAttribute('aria-label', '投放' + item.name);
 }
-
-for (const category of new Set(inventory.map(item => item.category))) {
-  categories.append(radioLabel('category', category, category === inventory[0].category,
-    () => showCategory(category)));
+selectFish(inventory[0]);
+for (const item of inventory) {
+  const row = radioLabel('item', item.name, item === selected, () => selectFish(item));
+  row.className = 'catalog-item';
+  items.append(row);
 }
-showCategory(inventory[0].category);
 bindHoldToAdd(spawn, () => selected.spawn());
 document.querySelector('#reset-weed').addEventListener('click', resetScene);
 document.addEventListener('click', event => {
-  if (event.detail === 0 || document.documentElement.classList.contains('shoveling') ||
-      event.target.closest('#toolbar, #catalog, #lighting')) return;
-  SmallFish.repel(event.clientX, event.clientY, 96);
+  if (event.detail === 0 || event.target.closest('#toolbar, .item-catalog, #lighting, #distance-inspector, #paint-surface, #brush-tools')) return;
+  const point = FishWorld.camera.worldPoint(event.clientX, event.clientY);
+  SmallFish.repel(point.x, point.y, 96);
 });
 document.addEventListener('dblclick', event => {
-  if (document.documentElement.classList.contains('shoveling') || event.target.closest('#toolbar, #catalog, #lighting')) return;
+  if (event.target.closest('#toolbar, .item-catalog, #lighting, #distance-inspector, #paint-surface, #brush-tools')) return;
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });
+if (new URLSearchParams(location.search).get('distances') === '1') {
+  const script = document.createElement('script');
+  script.src = '/entities/distance-inspector.js';
+  document.body.append(script);
+}
 let version = null;
 setInterval(async () => {
   if (document.hidden) return;

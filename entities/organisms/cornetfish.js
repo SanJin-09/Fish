@@ -63,7 +63,7 @@ class Cornetfish extends Blacktip {
     let nearest, distance = this.schooling.perception;
     for (const fish of this.constructor.population) {
       if (fish.group === this.group || !FishTraits.canJoin(this, fish)) continue;
-      const d = Math.hypot(wrappedDelta(fish.x - this.x), fish.y - this.y);
+      const d = Depth.distance(this, fish);
       if (d < distance) { nearest = fish; distance = d; }
     }
     if (nearest) FishTraits.join(this, nearest);

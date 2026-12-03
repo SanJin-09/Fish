@@ -1,58 +1,36 @@
-// At aquarium scale, rasterize the existing ASCII artwork once per species and
-// animation phase. Each depth then needs just one canvas draw pass per frame.
+// Bake the existing glyphs once per species and animation phase. Each visible fish
+// composites at its own continuous Z, including while its atlas is being prepared.
 class FishCanvas {
   static frames = 12;
   static atlas = new Map();
-  static layers = [];
   static active = false;
   static pixelRatio = 1;
-  static ambient = 1;
-  static width = 0;
-  static height = 0;
 
   static begin(width, height) {
-    const active = FishWorld.fish.size >= 64 || (typeof KelpCanvas !== 'undefined' && KelpCanvas.layers.size > 0);
+    const active = !FishWorld.camera?.target &&
+      (FishWorld.fish.size >= 64 || (typeof KelpCanvas !== 'undefined' && KelpCanvas.plants.size > 0));
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     if (active !== this.active || width !== this.width || height !== this.height || ratio !== this.pixelRatio) {
       this.reset();
-      this.active = active;
-      this.width = width;
-      this.height = height;
-      this.pixelRatio = ratio;
-      if (active) {
-        for (const depth of Depth.layers) {
-          const canvas = document.createElement('canvas');
-          canvas.className = 'fish-canvas';
-          canvas.setAttribute('aria-hidden', 'true');
-          canvas.dataset.depth = depth;
-          canvas.width = Math.ceil(width * ratio);
-          canvas.height = Math.ceil(height * ratio);
-          Depth.fishLayers[this.layers.length].before(canvas);
-          this.layers.push(canvas.getContext('2d'));
-        }
-      }
+      Object.assign(this, { active, width, height, pixelRatio: ratio });
     }
     this.startedBake = false;
-    for (const [depth, ctx] of this.layers.entries()) {
-      ctx.resetTransform();
-      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-      // Shade the fish before compositing light onto their silhouettes.
-      ctx.filter = 'saturate(' + [.57, .78, .94][depth] + ') brightness(' + this.ambient + ')';
-    }
   }
 
   static release(fish) {
     if (!fish.art) return;
+    if (fish.batched) SceneBatch.show(fish, false);
     fish.art = null;
-    fish.waterLight = undefined;
-    fish.el.style.display = '';
+    fish.pen.canvas.remove();
+    fish.pen = null;
+    fish.el.classList.remove('baked');
+    drawFishPose(fish);
     drawFishAt(fish, fish.x, fish.y);
   }
 
   static reset() {
+    if (typeof SceneBatch !== 'undefined') SceneBatch.reset();
     for (const fish of FishWorld.fish) this.release(fish);
-    for (const ctx of this.layers) ctx.canvas.remove();
-    this.layers.length = 0;
     this.atlas.clear();
     this.active = false;
   }
@@ -67,12 +45,19 @@ class FishCanvas {
       const body = fish.el.firstElementChild;
       art = { width: body.offsetWidth, height: body.offsetHeight };
       this.atlas.set(key, art);
-      this.bake(body, art).catch(() => { /* Keep the original DOM drawing if image decoding fails. */ });
+      this.bake(body, art).catch(() => { /* The live glyphs remain available. */ });
     }
-    if (art.texture) {
-      fish.art = art;
-      fish.el.style.display = 'none';
-    }
+    if (!art.texture) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'fish-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    const size = Math.ceil(Math.hypot(art.w, art.h) * this.pixelRatio) + 2;
+    canvas.width = canvas.height = size;
+    canvas.style.width = canvas.style.height = (size / this.pixelRatio) + 'px';
+    fish.el.append(canvas);
+    fish.el.classList.add('baked');
+    fish.pen = canvas.getContext('2d');
+    fish.art = art;
   }
 
   static async bake(body, art) {
@@ -172,14 +157,32 @@ class FishCanvas {
 
   static draw(fish, now) {
     if (fish.el.style.visibility === 'hidden') return;
-    const art = fish.art, ctx = this.layers[fish.depth];
+    const ctx = fish.pen, size = ctx.canvas.width, scale = this.pixelRatio;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, size, size);
+    const center = size / (2 * scale);
+    this.drawBody(fish, now, ctx, center, center);
+    if (!fish.kelpLights?.length) return;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.globalCompositeOperation = 'source-atop';
+    for (const light of fish.kelpLights) {
+      ctx.globalAlpha = Math.min(1, light.gain);
+      ctx.drawImage(this.lightStamp, center + light.dx - light.radius,
+        center + light.dy - light.radius, 2 * light.radius, 2 * light.radius);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  static drawBody(fish, now, ctx, x, y, opacity = 1) {
+    const art = fish.art;
     const frame = this.phaseIndex(fish, now);
     const [face, pitch, mirror] = fishPose(fish);
     const angle = fish.drawPitch ?? pitch;
     const c = Math.cos(angle), s = Math.sin(angle), scale = this.pixelRatio;
     ctx.setTransform(face * mirror * c * scale, mirror * s * scale, -face * s * scale, c * scale,
-      (fish.drawX ?? fish.x) * scale, (fish.drawY ?? fish.y) * scale);
-    ctx.globalAlpha = [0.52, 0.73, 0.92][fish.depth] * (fish.waterLight ?? 100) / 103;
+      x * scale, y * scale);
+    ctx.globalAlpha = opacity;
     if (art.tailJoint !== undefined) {
       // The body and tail use independent clocks but share one frame atlas.
       const bodyFrame = Math.floor(wrapX(now * Math.PI / 1100 + fish.smallFishId, 2 * Math.PI) * this.frames / (2 * Math.PI));

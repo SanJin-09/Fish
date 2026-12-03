@@ -82,12 +82,14 @@ class MahiMahi extends Blacktip {
     if (this.charge <= 0) return;
     const fx = Math.cos(this.heading), fy = Math.sin(this.heading);
     const reach = Math.hypot(this.bodyLength / 2 + 4 * U, 4 * U);
-    for (const fish of FishWorld.near(this.x, this.y, reach)) {
+    for (const fish of FishWorld.around(this, reach)) {
       if (!fish.traits.tags.includes('small-fish')) continue;
       const dx = wrappedDelta(fish.x - this.x), dy = fish.y - this.y;
       const forward = dx * fx + dy * fy, lateral = dy * fx - dx * fy;
-      if (forward <= 0 || forward > this.bodyLength / 2 + 4 * U || Math.abs(lateral) > 4 * U) continue;
-      const side = Math.sign(lateral) || (fish.smallFishId % 2 ? 1 : -1);
+      const dz = Depth.dz(fish, this), radial = Math.hypot(lateral, dz);
+      if (forward <= 0 || forward > this.bodyLength / 2 + 4 * U || radial > 4 * U) continue;
+      const side = radial ? lateral / radial : (fish.smallFishId % 2 ? 1 : -1);
+      if (radial) fish.pushZ = (fish.pushZ || 0) + dz / radial * 1200 * dt;
       fish.pushX = (fish.pushX || 0) + (.3 * fx - side * fy) * 1200 * dt;
       fish.pushY = (fish.pushY || 0) + (.3 * fy + side * fx) * 1200 * dt;
     }

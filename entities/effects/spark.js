@@ -6,8 +6,8 @@ class SparkBurst {
 
   static at(cluster, parent) {
     const box = cluster.box();
-    const originX = box.left + box.width / 2;
-    const originY = box.top + box.height * 0.5;
+    const originX = cluster.root.x;
+    const originY = cluster.root.y - box.height * TankView.forSize().pixelsPerY / 2;
     const count = Decoration.particleCount(box);
     for (let i = 0; i < count; i++) {
       const el = document.createElement('span');
@@ -17,11 +17,13 @@ class SparkBurst {
       el.style.color = SparkBurst.colors[i % SparkBurst.colors.length];
       el.style.fontSize = fontSize + 'px';
       const sprite = mountWrappedSprite(el, parent);
-      sprite.dataset.depth = cluster.el.dataset.depth;
+      Depth.place({el: sprite}, cluster.z);
+      sprite.style.zIndex = String(Depth.order(cluster.root.along));
       sprite.style.left = originX + 'px';
       sprite.style.top = originY + 'px';
       SparkBurst.live.push({
         el: sprite,
+        z: Depth.zOf(cluster), along: cluster.root.along,
         x: originX,
         y: originY,
         vx: (Math.random() - 0.5) * 200,
@@ -41,13 +43,15 @@ class SparkBurst {
     const dt = Math.min(0.032, (now - SparkBurst.last) / 1000);
     SparkBurst.last = now;
     const gravity = 2200;
-    const floor = window.innerHeight;
+    const view = TankView.forSize();
     const width = window.innerWidth;
     for (const spark of SparkBurst.live) {
       spark.vy += gravity * dt;
       spark.x = wrapX(spark.x + spark.vx * dt, width);
       spark.y += spark.vy * dt;
-      const ground = floor - spark.radius;
+      const base = view.groundAtScreenX(spark.x, spark.z);
+      Depth.sortAt(spark, base.along);
+      const ground = base.y - spark.radius;
       if (spark.y > ground && spark.vy > 0) {
         spark.y = ground;
         const lifted = Math.min(Math.abs(spark.vy) * (0.5 + Math.random() * 0.12), 400);

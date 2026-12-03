@@ -41,8 +41,7 @@ class Grouper extends Blacktip {
     for (const reef of this.decorations) {
       if (!reef.supportsReefHovering || reef === this.reef) continue;
       const b = reef.box();
-      const dx = Math.max(0, Math.abs(wrappedDelta(this.x - (b.left + b.right) / 2)) - b.width / 2);
-      const distance = Math.hypot(dx, Math.max(b.top - this.y, 0, this.y - b.bottom));
+      const distance = Depth.boxDistance(this, reef, b);
       if (distance <= this.traits.sight) visible.push({ reef, distance });
     }
     if (visible.length && (!this.reef || Math.random() < .08)) {
@@ -64,7 +63,7 @@ class Grouper extends Blacktip {
     const h = this.footprint(this.pitch).h;
     const y = Math.max(h, b.top - h - 2 - (this.hoverHeight ?? .5) * Math.max(0, 16 * U - 2 * h - 2));
     const dy = y - this.y;
-    if (Math.abs(dx) < b.width && Math.abs(dy) < U) this.migrating = false;
+    if (Math.abs(dx) < b.width && Math.hypot(dy, Depth.dz(this, this.reef)) < U) this.migrating = false;
     if (Math.abs(dx) >= b.width - U) this.course = dx < 0 ? Math.PI : 0;
     return Math.atan2(dy, (Math.cos(this.course) < 0 ? -1 : 1) * 2 * U);
   }
@@ -75,21 +74,22 @@ class Grouper extends Blacktip {
     if (this.excursion) {
       const trip = this.excursion;
       if (now >= trip.until) trip.chasing = false;
-      if (!trip.chasing && Math.hypot(wrappedDelta(trip.x - this.x), trip.y - this.y) < .5 * U) this.excursion = null;
+      if (!trip.chasing && Depth.distance(this, trip) < .5 * U) this.excursion = null;
       return;
     }
     if (now < this.challengeUntil || now < this.frightUntil) return;
-    for (const other of FishWorld.near(this.x, this.y, 7 * U, this.depth)) {
-      if (other === this || other.depth !== this.depth || !other.traits.tags.includes('medium-fish')) continue;
-      if (Math.hypot(wrappedDelta(other.x - this.x), other.y - this.y) > 7 * U) continue;
+    for (const other of FishWorld.around(this, 7 * U)) {
+      if (other === this || !other.traits.tags.includes('medium-fish')) continue;
       const peer = other instanceof Grouper;
       if (peer && (now < other.challengeUntil || other.excursion)) continue;
       const attacker = peer && Math.random() < .5 ? other : this;
       const runner = attacker === this ? other : this;
       attacker.challengeUntil = now + 20000;
       if (peer) runner.challengeUntil = attacker.challengeUntil;
-      attacker.excursion = { x: attacker.x, y: attacker.y, rival: runner, chasing: true, until: now + 900 };
+      attacker.excursion = { x: attacker.x, y: attacker.y, z: attacker.z, rival: runner, chasing: true, until: now + 900 };
       runner.frightHeading = Math.atan2(runner.y - attacker.y, wrappedDelta(runner.x - attacker.x));
+      const distance = Depth.distance(runner, attacker);
+      runner.frightZ = runner.z + (distance ? Depth.dz(runner, attacker) / distance * 7 * U : 0);
       runner.frightUntil = now + 1200;
       return;
     }

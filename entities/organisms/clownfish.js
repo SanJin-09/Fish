@@ -94,7 +94,7 @@ class Clownfish {
     if (next) {
       let nearest, distance = Infinity;
       for (const fish of next) {
-        const d = Math.hypot(wrappedDelta(this.x - fish.x), this.y - fish.y);
+        const d = Depth.distance(this, fish);
         if (d < distance) {
           nearest = fish;
           distance = d;
@@ -123,14 +123,14 @@ class Clownfish {
     }
     const sight = this.schooling.perception;
     for (const fish of this.group) {
-      if (fish !== this && Math.hypot(wrappedDelta(this.x - fish.x), this.y - fish.y) < sight) return;
+      if (fish !== this && Depth.distance(this, fish) < sight) return;
     }
     let next, nearest = Infinity;
     for (const fish of Clownfish.school) {
       if (!FishTraits.canJoin(this, fish)) continue;
       if (fish.soloUntil > now || fish.group.destination) continue;
       if (fish.group === this.group) continue;
-      const distance = Math.hypot(wrappedDelta(this.x - fish.x), this.y - fish.y);
+      const distance = Depth.distance(this, fish);
       if (distance >= sight) continue;
       const grouped = fish.group.size > 1;
       if (next && grouped !== (next.size > 1)) {
@@ -170,7 +170,7 @@ class Clownfish {
         if (other !== group && (other.habitat === cluster || other.destination === cluster)) occupied++;
       }
       if (occupied < cluster.groupCapacity) visible.push({ cluster, distance });
-      else full.push(box);
+      else if (Math.abs(Depth.dz(this, cluster)) <= Depth.halfThickness(box) + 35) full.push(box);
     }
     const reefs = visible.filter(site => site.cluster.preferredHabitat);
     const candidates = reefs.length ? reefs : visible;
@@ -218,6 +218,7 @@ class Clownfish {
   step = (now, draw = true) => {
     const dt = Math.min(.12, (now - this.last) / 1000);
     this.last = now;
+    Depth.advance(this, dt, this.group.destination ?? this.group.habitat);
     const minX = 0;
     const maxX = innerWidth - minX;
     const maxY = innerHeight - Math.min(10, innerHeight / 2);
@@ -242,7 +243,7 @@ class Clownfish {
       this.resting = false;
       this.targetX = Math.max(minX, Math.min(maxX, group.goalX * innerWidth));
       this.targetY = Math.max(minY, Math.min(maxY, innerHeight - group.goalHeight));
-      if ([...group].every(fish => Math.hypot(wrappedDelta(fish.x - this.targetX), fish.y - this.targetY) < 38)) {
+      if ([...group].every(fish => Math.hypot(wrappedDelta(fish.x - this.targetX), fish.y - this.targetY, Depth.dz(fish, group.destination)) < 38)) {
         group.habitat = group.destination;
         group.destination = null;
         for (const fish of group) fish.remaining = 0;

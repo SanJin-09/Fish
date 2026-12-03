@@ -9,6 +9,7 @@ function scene() {
   math.random = () => 0.5;
   const node = () => ({ dataset: {}, style: { setProperty() {} }, cloneNode: () => ({ setAttribute() {} }), append() {}, remove() {} });
   const { Clownfish, FishWorld, FishTraits } = vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, '../entities/tank-view.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/depth.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-canvas.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-world.js'), 'utf8') + '\n' +
@@ -97,7 +98,7 @@ test('leaving is rolled per individual and the fish stays solo briefly', () => {
 
 test('migration reserves a visible plant for the entire group until arrival', () => {
   const { add, math } = scene();
-  const plant = x => ({ groupCapacity: 2, box: () => ({ left: x - 10, right: x + 10, width: 20,
+  const plant = x => ({ z: 90, groupCapacity: 2, box: () => ({ left: x - 10, right: x + 10, width: 20,
     top: 440, bottom: 500, height: 60 }) });
   const origin = plant(400), other = plant(655), remote = plant(730);
   const plants = [origin, other, remote];
@@ -133,21 +134,38 @@ test('migration reserves a visible plant for the entire group until arrival', ()
   assert(Math.abs(follower.x - 655) < 40);
 });
 
-test('clownfish joins at the depth of the nearest member, including a non-leader', () => {
+test('clownfish steers toward the depth of the nearest member, including a non-leader', () => {
   const { add } = scene();
   const first = add(), near = add();
   first.x = 360;
-  first.depth = 0;
+  first.z = 20;
   near.x = 420;
-  near.depth = 2;
+  near.z = 110;
   const arrival = add();
   arrival.joinGroup();
-  arrival.depth = 1;
+  arrival.z = 90;
   arrival.x = 415;
   arrival.findGroup();
   assert.equal(arrival.group, near.group);
-  assert.equal(arrival.depth, 2);
-  assert.equal(arrival.el.dataset.depth, 'front');
+  assert.equal(arrival.goalZ, near.z);
+  assert.equal(arrival.z, 90);
+});
+
+test('migration waits when the whole group projects onto the destination but one fish is behind the reef', () => {
+  const { add } = scene();
+  const reef = { z: 130, preferredHabitat: true, groupCapacity: 3,
+    box: () => ({ left: 390, right: 410, width: 20, top: 430, bottom: 500, height: 70 }) };
+  const a = add([reef]), b = add([reef]);
+  assert.equal(a.group, b.group);
+  a.group.habitat = null;
+  Object.assign(a.group, { destination: reef, goalX: .5, goalHeight: 50 });
+  a.x = b.x = 400; a.y = b.y = 450; a.z = 130; b.z = 20;
+  a.step(0);
+  assert.equal(a.group.destination, reef);
+  b.z = 129;
+  a.step(0);
+  assert.equal(a.group.habitat, reef);
+  assert.equal(a.group.destination, null);
 });
 
 test('all three species prefer available reefs and share their reserved capacity', () => {

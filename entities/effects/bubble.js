@@ -8,7 +8,7 @@ class BubbleBurst {
   static at(fish, parent) {
     const large = fish.traits.tags.includes('large-fish');
     const count = (7 + Math.floor(Math.random() * 6)) * (large ? 2 : 1);
-    const body = large ? fish.el.firstElementChild.getBoundingClientRect() : null;
+    const body = large ? FishWorld.camera.worldRect(fish.el.firstElementChild.getBoundingClientRect()) : null;
     for (let i = 0; i < count; i++) {
       const el = document.createElement('span');
       el.className = 'bubble';
@@ -20,12 +20,13 @@ class BubbleBurst {
       // Spread large fish bubbles from head to tail across three vertical bands.
       const originX = body
         ? body.left + (i + Math.random()) * body.width / count
-        : fish.x + (Math.random() - 0.5) * 36;
+        : fish.screenX + (Math.random() - 0.5) * 36;
       const y = body
         ? body.top + (i % 3 + Math.random()) * body.height / 3
-        : fish.y + (Math.random() - 0.5) * 16;
+        : fish.screenY + (Math.random() - 0.5) * 16;
       const bubble = {
         el: mountWrappedSprite(el, parent),
+        z: Depth.zOf(fish),
         originX,
         y,
         rise,
@@ -35,7 +36,8 @@ class BubbleBurst {
         life: 0.55 + Math.random() * 1.5,
         age: 0,
       };
-      bubble.el.dataset.depth = fish.el.dataset.depth;
+      Depth.place(bubble, fish.z);
+      Depth.sortAt(bubble, fish.along);
       bubble.el.style.left = wrapX(bubble.originX, window.innerWidth) + 'px';
       bubble.el.style.top = bubble.y + 'px';
       BubbleBurst.live.push(bubble);

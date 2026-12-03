@@ -9,7 +9,7 @@ class FishWorld {
   static schoolMergeInterval = 250;
   static frameId = null;
   static lastDraw = -Infinity;
-  static lastLighting = -Infinity;
+  static sunlight = 1;
   static lastSchoolMerge = -Infinity;
 
   static resize(width) {
@@ -44,7 +44,9 @@ class FishWorld {
     fish.cell = null;
   }
 
-  static *near(x, y, radius, depth) {
+  // Projected queries remain useful for pointer picking. Physical interactions
+  // provide a Z coordinate; the XY hash is a conservative broad phase.
+  static *near(x, y, radius, z) {
     if (!FishWorld.fish.size) return;
     const width = FishWorld.width;
     const columns = FishWorld.columns;
@@ -58,12 +60,16 @@ class FishWorld {
         const cell = FishWorld.cells.get(row * columns + wrapX(first + i, columns));
         if (!cell) continue;
         for (const fish of cell) {
-          if (depth !== undefined && fish.depth !== depth) continue;
           const dx = wrappedDelta(fish.x - x, width), dy = fish.y - y;
-          if (dx * dx + dy * dy <= radius * radius) yield fish;
+          const dz = z === undefined ? 0 : z - Depth.zOf(fish);
+          if (dx * dx + dy * dy + dz * dz <= radius * radius) yield fish;
         }
       }
     }
+  }
+
+  static around(entity, radius, x = entity.x, y = entity.y) {
+    return FishWorld.near(x, y, radius, Depth.zOf(entity));
   }
 
   static add(fish, width) {
@@ -144,15 +150,8 @@ class FishWorld {
         FishWorld.lastSchoolMerge = now;
         FishTraits.mergeSchools(width);
       }
-      // Light shafts and kelp pulses move slowly relative to the swimming fish.
-      if (now - FishWorld.lastLighting >= 1000 / 30) {
-        FishWorld.lastLighting = now;
-        FishWorld.updateLighting?.(now);
-      }
-      for (const fish of FishWorld.fish) {
-        if (fish.art) FishCanvas.draw(fish, now);
-      }
-      if (FishCanvas.active) FishWorld.paintCanvasLights?.();
+      if (FishCanvas.active) SceneBatch.draw(now);
+      FishWorld.camera?.update(now);
     }
     FishWorld.start();
   }

@@ -48,7 +48,8 @@ function fishExtent(sprite) {
     left = Math.min(left, box.left);
     right = Math.max(right, box.right);
   }
-  return { left: left - center, right: right - center };
+  const scale = FishWorld.camera?.scale ?? 1;
+  return { left: (left - center) / scale, right: (right - center) / scale };
 }
 
 function fishPose(fish) {
@@ -73,8 +74,12 @@ function drawFishPose(fish, previousPitch, previousPhase, progress = 1) {
 function drawFishAt(fish, x, y) {
   fish.drawX = x;
   fish.drawY = y;
-  if (fish.art) return;
-  fish.el.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0)';
+  const point = TankView.forSize().point(x, y, Depth.zOf(fish));
+  fish.screenX = point.x;
+  fish.screenY = point.y;
+  Depth.sortAt(fish, point.along);
+  if (fish.batched) return;
+  fish.el.style.transform = 'translate3d(' + fish.screenX.toFixed(2) + 'px,' + fish.screenY.toFixed(2) + 'px,0)';
 }
 
 function renderFishPosition(fish, width, height = innerHeight) {
@@ -95,7 +100,7 @@ function renderFishPosition(fish, width, height = innerHeight) {
   const light = Math.round(103 - 17 * submersion);
   if (fish.waterLight !== light) {
     fish.waterLight = light;
-    if (!fish.art) sprite.style.setProperty('--water-light', light / 100);
+    if (!fish.batched) sprite.style.setProperty('--water-light', light / 100);
   }
 }
 
@@ -138,7 +143,8 @@ class FishTraits {
       if (dx > width / 2) dx -= width;
       else if (dx < -width / 2) dx += width;
       let dy = (other.seenY ?? other.y) - (fish.seenY ?? fish.y);
-      const d2 = dx * dx + dy * dy;
+      const dz = (other.seenZ ?? Depth.zOf(other)) - (fish.seenZ ?? Depth.zOf(fish));
+      const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > see * see) continue;
       let dist = Math.sqrt(d2);
       // Exact overlaps need opposite escape vectors, not a skipped neighbor.
@@ -151,7 +157,7 @@ class FishTraits {
       }
       const nx = dx / dist, ny = dy / dist;
       const front = nx * forwardX + ny * forwardY;
-      if (other.depth === fish.depth && !fish.spacingSuspended && dist < sep) {
+      if (!fish.spacingSuspended && dist < sep) {
         const strength = (1 - dist / sep) ** 2;
         sepX -= nx * strength;
         sepY -= ny * strength;
@@ -174,7 +180,7 @@ class FishTraits {
       sx += sepX * scale;
       sy += sepY * scale;
     }
-    let aliX = 0, aliY = 0, cohX = 0, cohY = 0, speed = 0, weight = 0;
+    let aliX = 0, aliY = 0, cohX = 0, cohY = 0, schoolZ = 0, speed = 0, weight = 0;
     for (const n of nearby) {
       // Fade at the perception boundary to avoid abrupt neighbor changes.
       const w = (1 - n.dist / see) ** 2;
@@ -187,9 +193,12 @@ class FishTraits {
       aliY += vy * w;
       cohX += n.dx * w;
       cohY += n.dy * w;
+      schoolZ += (other.seenZ ?? Depth.zOf(other)) * w;
       speed += (n.other.seenSpeed ?? n.other.speed) * w;
       weight += w;
     }
+    const leader = fish.group?.mergeLeader ?? fish.group?.values().next().value;
+    fish.schoolZ = weight > 0 && fish !== leader ? schoolZ / weight : undefined;
     if (weight > 0) {
       const social = 1 - pressure;
       sx += aliX / weight * FishTraits.schooling.alignmentWeight * social;
@@ -248,9 +257,9 @@ class FishTraits {
       : FishTraits.maxClearance(fish));
     const reach = 2 * maxRadius;
     const nearby = [];
-    let crowded = false;
-    for (const other of FishWorld.near(fish.x, fish.y, reach + maxRadius, fish.depth)) {
-      if (other.depth !== fish.depth || other === fish) continue;
+    let crowded = false, avoidZ = 0;
+    for (const other of FishWorld.around(fish, reach + maxRadius)) {
+      if (other === fish) continue;
       const otherLarge = other.traits.tags.includes('large-fish');
       if (small && other.traits.tags.includes('medium-fish')) continue;
       let radius = !small ? FishTraits.clearanceFrom(fish, other) : otherLarge ? FishTraits.smallFishDistanceFrom(other)
@@ -262,11 +271,17 @@ class FishTraits {
       }
       if (!radius) continue;
       const dx = wrappedDelta(other.x - fish.x, width), dy = other.y - fish.y;
-      const distance2 = dx * dx + dy * dy;
+      const dz = Depth.dz(fish, other);
+      const distance2 = dx * dx + dy * dy + dz * dz;
       if (distance2 > (reach + radius) ** 2) continue;
-      if (distance2 < radius * radius) crowded = true;
-      nearby.push({ dx, dy, radius2: radius * radius });
+      if (distance2 < radius * radius) {
+        crowded = true;
+        const distance = Math.sqrt(distance2);
+        if (distance) avoidZ += dz / distance * (1 - distance / radius);
+      }
+      if (Math.abs(dz) < radius) nearby.push({ dx, dy, radius2: radius * radius - dz * dz });
     }
+    fish.avoidZ = Math.max(-1, Math.min(1, avoidZ));
     if (!crowded) return false;
     for (const [ux, uy] of FishTraits.escapeDirections) {
       for (let step = 1; step <= 8; step++) {
@@ -293,12 +308,12 @@ class FishTraits {
 
   static clearanceEscape(fish) {
     let strongest = 0, threat = null, away = 0;
-    for (const other of FishWorld.near(fish.x, fish.y, FishTraits.maxClearance(fish), fish.depth)) {
-      if (other.depth !== fish.depth || other === fish) continue;
+    for (const other of FishWorld.around(fish, FishTraits.maxClearance(fish))) {
+      if (other === fish) continue;
       const clearance = FishTraits.clearanceFrom(fish, other);
       if (!clearance) continue;
       const dx = wrappedDelta(fish.x - other.x), dy = fish.y - other.y;
-      const distance = Math.hypot(dx, dy);
+      const distance = Math.hypot(dx, dy, Depth.dz(fish, other));
       const pressure = 1 - distance / clearance;
       if (pressure <= strongest) continue;
       strongest = pressure;
@@ -311,7 +326,7 @@ class FishTraits {
       const angle = away + i * Math.PI / 4;
       const x = fish.x + 24 * Math.cos(angle), y = fish.y + 24 * Math.sin(angle);
       if (fish.blocked(x, y)) continue;
-      const distance = Math.hypot(wrappedDelta(x - threat.x), y - threat.y);
+      const distance = Math.hypot(wrappedDelta(x - threat.x), y - threat.y, Depth.dz(fish, threat));
       if (distance > best) { best = distance; heading = angle; }
     }
     return heading;
@@ -327,7 +342,7 @@ class FishTraits {
     fish.group?.delete(fish);
     fish.group = nearest.group;
     fish.group.add(fish);
-    if (fish.depth !== nearest.depth) Depth.set(fish, nearest.depth);
+    fish.goalZ = Depth.zOf(nearest);
     return true;
   }
 
@@ -349,7 +364,7 @@ class FishTraits {
     }
 
     for (const leader of leaders) {
-      for (const other of FishWorld.near(leader.x, leader.y, leader.schooling.merge)) {
+      for (const other of FishWorld.around(leader, leader.schooling.merge)) {
         if (other === leader || !leaders.has(other) || !FishTraits.canJoin(leader, other, leader.group.size)) continue;
         const winner = Math.random() < .5 ? leader : other;
         const incoming = winner === leader ? other.group : leader.group;
@@ -369,9 +384,7 @@ class FishTraits {
     for (const cluster of fish.habitats) {
       if (!cluster.groupCapacity || !(cluster.preferredHabitat ? reefs : plants)) continue;
       const box = cluster.box();
-      const dx = Math.max(0, Math.abs(wrappedDelta(fish.x - (box.left + box.right) / 2)) - box.width / 2);
-      const dy = Math.max(box.top - fish.y, 0, fish.y - box.bottom);
-      const distance = Math.hypot(dx, dy);
+      const distance = Depth.boxDistance(fish, cluster, box);
       if (distance <= FishTraits.reefSeeking.sight) yield { cluster, box, distance };
     }
   }
