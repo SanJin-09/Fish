@@ -10,7 +10,7 @@ function scene() {
   }});
   const files = ['depth', 'tank-view', 'reef/landscape', 'seabed', 'organisms/decoration'];
   const source = files.map(f => fs.readFileSync(path.join(__dirname, '../entities', f + '.js'), 'utf8')).join('\n');
-  return {...vm.runInContext(source + '\n({Depth, TankView, Seabed, BedField, Decoration, RockBed})', context), context};
+  return {...vm.runInContext(source + '\n({Depth, TankView, Seabed, BedField, Decoration, DecorationBed})', context), context};
 }
 
 test('orthographic rays cover every viewport corner with the specified yaw, pitch and zero roll', () => {
@@ -61,8 +61,8 @@ test('the fixed 20-degree frustum covers four times the previous area and still 
 });
 
 test('brush deposits random rocks on the picked bed, keeps world positions on resize and clears them on reset', () => {
-  const {TankView,RockBed,BedField,Seabed} = scene();
-  const bed = new RockBed(), view = TankView.forSize(1360,765);
+  const {TankView,DecorationBed,BedField,Seabed} = scene();
+  const bed = new DecorationBed(), view = TankView.forSize(1360,765);
   const field = new BedField(view,bed.rocks);
   assert.equal(bed.rocks.length,0);
   bed.stamp(view,field,180,330,12,1);
@@ -78,6 +78,119 @@ test('brush deposits random rocks on the picked bed, keeps world positions on re
   field.setRocks(bed.rocks);
   assert.equal(bed.rocks.length,0);
   assert.equal(field.sample(first.x,first.z),field.sample(first.x,first.z,field.ground));
+});
+
+test('grass brush stores 5–12 shoots per tuft, anchored in world space until reset', () => {
+  const {TankView,DecorationBed,BedField,context} = scene();
+  const bed = new DecorationBed(), view = TankView.forSize(800,450);
+  const field = new BedField(view,[]);
+  for (const [random,x] of [[.01,220],[.99,560]]) {
+    vm.runInContext('Math.random = () => '+random,context);
+    bed.stamp(view,field,x,220,12,1,'grass');
+  }
+  assert.deepEqual(Array.from(bed.tufts,g=>g.shoots),[5,12]);
+  for (const g of bed.tufts) {
+    assert.equal(g.blades.length,2*g.shoots);
+    for (const b of g.blades) assert(Math.abs(b.y-TankView.bedHeight(b.x,b.z)+.035)<1e-8);
+  }
+  assert.equal(bed.version,0);
+  assert.equal(bed.rocks.length,0);
+  bed.clear();
+  assert.equal(bed.tufts.length,0);
+});
+
+test('brushes reject intersecting footprints even before the height field is refreshed', () => {
+  const {TankView,DecorationBed,BedField,context} = scene();
+  vm.runInContext('Math.random = () => 0.5',context);
+  TankView.bedHeight = () => 0;
+  const view = TankView.forSize(800,450), field = new BedField(view,[]);
+  for (const first of ['rock','grass']) for (const second of ['rock','grass']) {
+    const bed = new DecorationBed();
+    function stamp(x,kind) {
+      const p = view.projectWorld(x,0,0);
+      bed.stamp(view,field,p.x,p.y,0,1,kind);
+    }
+    stamp(0,first);
+    const placed = (bed.rocks[0] ?? bed.tufts[0]);
+    const occupied = first === 'grass' && second === 'grass' ? placed.rootRadius : placed.radius;
+    stamp(occupied+.1,second); // The new centre is free, but its outer edge intersects.
+    assert.equal(bed.version+bed.grassVersion,1,first+' then '+second);
+    stamp(10,second);
+    assert.equal(bed.version+bed.grassVersion,2);
+    bed.clear();
+    stamp(0,second);
+    assert.equal(bed.rocks.length+bed.tufts.length,1);
+  }
+});
+
+test('both brushes retry inside the zoomed cursor, stop on success and terminate on a full bed', () => {
+  const {DecorationBed,Seabed,context} = scene();
+  vm.runInContext('Math.random = () => .5',context);
+  for (const kind of ['rock','grass']) for (const full of [false,true]) {
+    const bed = new DecorationBed(), samples = [];
+    bed.rocks.push({x:0,z:0,radius:2});
+    Seabed.hit = (_view,_field,x,y) => {
+      samples.push([x,y]);
+      return {x:full || samples.length < 4 ? 0 : 15,z:0};
+    };
+    bed.stamp({}, {}, 120,100,20,2,kind);
+    assert.deepEqual(samples[0],[120,100]);
+    assert(samples.every(([x,y]) => Math.hypot(x-120,y-100)<=10+1e-8));
+    assert.equal(new Set(samples.map(p=>p.join(','))).size,samples.length);
+    assert.equal(samples.length,full ? DecorationBed.brushAttempts : 4);
+    assert.equal(bed.version+bed.grassVersion,full ? 0 : 1);
+  }
+});
+
+test('a tight centre takes a fitting rock and neighbouring grass canopies connect without sharing roots', () => {
+  const {DecorationBed,context} = scene();
+  vm.runInContext('Math.random = () => .98',context);
+  const bed = new DecorationBed();
+  assert(bed.placeRock({x:0,z:0}));
+  const edge = bed.rocks[0].radius;
+  const tightGap=1.25*DecorationBed.minRockSize+.05;
+  assert(!bed.placeRock({x:edge+tightGap-.10,z:0}));
+  assert(bed.placeRock({x:edge+tightGap,z:0}));
+  assert(bed.rocks[1].radius<=tightGap+1e-8);
+  bed.clear();
+  assert(bed.plantTuft({x:0,z:0}));
+  const first = bed.tufts[0];
+  const distance = first.rootRadius+.7;
+  assert(bed.plantTuft({x:distance,z:0}));
+  const second = bed.tufts[1];
+  assert(first.rootRadius+second.rootRadius<=distance+1e-8);
+  assert(first.radius+second.radius>distance);
+  assert(!bed.plantTuft({x:distance,z:0}));
+  assert(!bed.placeRock({x:first.radius+.1,z:0}));
+});
+
+test('a foreground grass blade may project across a rock on a separate patch of sand', () => {
+  const {TankView,DecorationBed,BedField,context} = scene();
+  vm.runInContext('Math.random = () => 0.5',context);
+  TankView.bedHeight = () => 0;
+  const view = TankView.forSize(800,450), field = new BedField(view,[]), bed = new DecorationBed();
+  bed.stamp(view,field,400,240,12,1,'grass');
+  const b = bed.tufts[0].blades[0];
+  const tip = view.projectWorld(b.x+b.bend*b.c,b.y+b.height,b.z-b.bend*b.s);
+  bed.stamp(view,field,tip.x,tip.y,12,1,'rock');
+  assert.equal(bed.rocks.length,1);
+  const r = bed.rocks[0], anchor = view.projectWorld(r.x,r.y,r.z);
+  assert(anchor.along < tip.along);
+  assert(Math.hypot(anchor.x-tip.x,anchor.y-tip.y)<.05);
+});
+
+test('the minimum and maximum generated rocks each have twice their previous volume', () => {
+  const {TankView,DecorationBed,BedField,context} = scene();
+  const view = TankView.forSize(800,450), field = new BedField(view,[]);
+  for (const random of [0,1-1e-9]) {
+    vm.runInContext('Math.random = () => '+random,context);
+    const bed = new DecorationBed();
+    bed.stamp(view,field,400,240,12,1,'rock');
+    const r = bed.rocks[0];
+    const previousAxes = random === 0 ? [.8,.8*.43,.8*.70] : [2.8*1.34,2.8*.79,2.8*1.02];
+    const previousProduct=previousAxes.reduce((product,axis)=>product*axis,1);
+    assert(Math.abs(r.sx*r.sy*r.sz/previousProduct-2)<1e-7);
+  }
 });
 
 test('terrain noise joins continuously across lattice cells and stays repeatable', () => {

@@ -5,14 +5,15 @@ const glyphs = BedField.glyphs;
 function glyphAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = glyphs.length * 24;
-  canvas.height = 72;
+  const rows = [glyphs,BedField.variants,...GrassBlade.ramps];
+  canvas.height = rows.length*36;
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
   pen.font = 'bold 30px "Courier New", monospace';
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
   // CanvasTexture flips Y on upload; the base ramp occupies the bottom row.
-  [BedField.variants,glyphs].forEach((row,j) => {
+  rows.reverse().forEach((row,j) => {
     [...row].forEach((char,i) => pen.fillText(char,(i+.5)*24,18+j*36));
   });
   const atlas = new THREE.CanvasTexture(canvas);
@@ -21,7 +22,7 @@ function glyphAtlas() {
   return atlas;
 }
 
-function rockMesh(rocks, material) {
+function rockGeometry() {
   const geometry = new THREE.IcosahedronGeometry(1, 1);
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
@@ -30,16 +31,62 @@ function rockMesh(rocks, material) {
     positions.setXYZ(i, x*fracture, Math.sign(y)*Math.abs(y)**.72*fracture, z*fracture);
   }
   geometry.computeVertexNormals();
+  return geometry;
+}
+
+function setRockTransform(transform,rock) {
+  transform.position.set(rock.x,rock.y,rock.z);
+  transform.scale.set(rock.sx,rock.sy,rock.sz);
+  transform.rotation.set(rock.tiltX,rock.angle,rock.tiltZ);
+  transform.updateMatrix();
+}
+
+function rockMesh(rocks, geometry, material) {
   const mesh = new THREE.InstancedMesh(geometry, material, rocks.length);
   const transform = new THREE.Object3D(), color = new THREE.Color();
   rocks.forEach((rock, i) => {
-    transform.position.set(rock.x, rock.y, rock.z);
-    transform.scale.set(rock.sx, rock.sy, rock.sz);
-    transform.rotation.set(rock.tiltX, rock.angle, rock.tiltZ);
-    transform.updateMatrix();
+    setRockTransform(transform,rock);
     mesh.setMatrixAt(i, transform.matrix);
     mesh.setColorAt(i, color.setRGB(.78+.44*rock.warmth,.90+.20*rock.warmth,1.05-.10*rock.warmth));
   });
+  return mesh;
+}
+
+// One folded, tapered ribbon, instanced once per leaf. Local X bends away
+// from the root, Y grows upwards and Z spans the two sides of the midrib.
+function grassMesh(tufts, material) {
+  const vertices = [], uvs = [], indices = [];
+  for (let row=0; row<=8; row++) {
+    const t = row/8, width = GrassBlade.halfWidth(t);
+    for (let col=0; col<3; col++) {
+      vertices.push(GrassBlade.curve(t) + (col===1 ? width*.23 : 0),t,(col-1)*width);
+      uvs.push(col/2,t);
+    }
+    if (row===8) break;
+    for (let col=0; col<2; col++) {
+      const a = row*3+col;
+      indices.push(a,a+3,a+1,a+1,a+3,a+4);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const count = tufts.reduce((n,g) => n+g.blades.length,0);
+  const mesh = new THREE.InstancedMesh(geometry,material,count);
+  const transform = new THREE.Object3D(), color = new THREE.Color();
+  let i = 0;
+  for (const tuft of tufts) for (const b of tuft.blades) {
+    transform.position.set(b.x,b.y,b.z);
+    transform.rotation.y = Math.atan2(b.s,b.c);
+    transform.scale.set(b.bend,b.height,b.width);
+    transform.updateMatrix();
+    mesh.setMatrixAt(i,transform.matrix);
+    mesh.setColorAt(i++,color.setRGB(.12+.24*b.tint,.54+.29*b.tint,.14+.13*b.tint));
+  }
+  mesh.computeBoundingSphere();
+  mesh.boundingSphere.radius += .32;
   return mesh;
 }
 
@@ -69,6 +116,8 @@ export class ReefRenderer {
     this.floor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial(surface));
     this.scene.add(this.floor);
     this.rockMaterial = new THREE.ShaderMaterial({...surface, defines: {ROCK: 1}});
+    this.rockGeometry = rockGeometry();
+    this.grassMaterial = new THREE.ShaderMaterial({...surface,defines:{GRASS:1},side:THREE.DoubleSide});
     this.screenUniforms = {
       field: {value: this.target.texture}, time: this.light.time, sunlight: this.light.sunlight,
       cells: {value: new THREE.Vector2()}, atlas: {value: glyphAtlas()}, glyphCount: {value: glyphs.length},
@@ -111,10 +160,9 @@ export class ReefRenderer {
     const rocks = this.bed.rocks;
     if (this.outcrops) {
       this.scene.remove(this.outcrops);
-      this.outcrops.geometry.dispose();
       this.outcrops.dispose();
     }
-    this.outcrops = rocks.length ? rockMesh(rocks,this.rockMaterial) : null;
+    this.outcrops = rocks.length ? rockMesh(rocks,this.rockGeometry,this.rockMaterial) : null;
     if (this.outcrops) this.scene.add(this.outcrops);
     this.version = this.bed.version;
     const field = this.field;
@@ -142,6 +190,16 @@ export class ReefRenderer {
     if (this.version !== this.bed.version) {
       this.field.setRocks(this.bed.rocks);
       this.syncRocks();
+    }
+    if (this.grassVersion !== this.bed.grassVersion) {
+      if (this.grass) {
+        this.scene.remove(this.grass);
+        this.grass.geometry.dispose();
+        this.grass.dispose();
+      }
+      this.grass = this.bed.tufts.length ? grassMesh(this.bed.tufts,this.grassMaterial) : null;
+      if (this.grass) this.scene.add(this.grass);
+      this.grassVersion = this.bed.grassVersion;
     }
     this.due = now + 100;
     this.light.sunlight.value = sunlight;

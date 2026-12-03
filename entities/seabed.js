@@ -1,7 +1,7 @@
 // Canvas fallback. Trace the same static height field at the centres of fixed
 // screen cells once per resize. Only illumination and glyphs change over time.
 class Seabed {
-  constructor(canvas, bed = new RockBed()) {
+  constructor(canvas, bed = new DecorationBed()) {
     this.bed = bed;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -86,9 +86,57 @@ class Seabed {
         const rock = p.y-field.sample(p.x,p.z,field.ground) > .025;
         const qx = p.x-p.y*BedField.sun[0]/BedField.sun[1];
         const qz = p.z-p.y*BedField.sun[2]/BedField.sun[1];
-        this.cells.push({sx,sy,qx,qz,fog,rock,...Seabed.lighting(field,p)});
+        this.cells.push({index:j*this.cols+i,eyeDepth,sx,sy,qx,qz,fog,rock,...Seabed.lighting(field,p)});
       }
     }
+  }
+
+  rasterTriangle(hits,a,b,c,material,ramp) {
+      const abx=b.x-a.x, aby=b.y-a.y, acx=c.x-a.x, acy=c.y-a.y;
+      const area = abx*acy-aby*acx;
+      if (Math.abs(area)<1e-7) return;
+      const left = Math.max(0,Math.ceil(Math.min(a.x,b.x,c.x)-.5));
+      const right = Math.min(this.cols-1,Math.floor(Math.max(a.x,b.x,c.x)-.5));
+      const top = Math.max(0,Math.ceil(Math.min(a.y,b.y,c.y)-.5));
+      const bottom = Math.min(this.rows-1,Math.floor(Math.max(a.y,b.y,c.y)-.5));
+      for (let j=top; j<=bottom; j++) for (let i=left; i<=right; i++) {
+        const x=i+.5-a.x, y=j+.5-a.y;
+        const u=(x*acy-y*acx)/area, v=(abx*y-aby*x)/area;
+        if (u<0 || v<0 || u+v>1) continue;
+        const depth=a.depth+u*(b.depth-a.depth)+v*(c.depth-a.depth), key=j*this.cols+i;
+        if (depth < (hits.get(key)?.depth ?? Infinity)) hits.set(key,{depth,material,ramp});
+      }
+  }
+
+  decorationCells(time) {
+    const view=this.view;
+    const hits=new Map();
+    for (const tuft of this.bed.tufts) for (const blade of tuft.blades) {
+      let left, right;
+      for (let row=0; row<=8; row++) {
+        const t=row/8, bend=blade.bend*GrassBlade.curve(t);
+        const width=blade.width*GrassBlade.halfWidth(t);
+        const sway=Math.sin(time*1.15+blade.x*.53+blade.z*.32-t*1.4)*t*t;
+        const x=blade.x+bend*blade.c+.27*sway, z=blade.z-bend*blade.s+.11*sway;
+        const y=blade.y+t*blade.height;
+        const edge = side => {
+          const p=view.projectWorld(x+side*width*blade.s,y,z+side*width*blade.c);
+          return {x:p.x/this.cellW,y:p.y/this.cellH,depth:-p.along*view.cosP-y*view.sinP};
+        };
+        const nextLeft=edge(-1), nextRight=edge(1);
+        if (row) {
+          const light=.52+.66*t, tint=blade.tint;
+          const material=[(.12+.24*tint)*light,(.54+.29*tint)*light,(.14+.13*tint)*light];
+          const dx=(nextLeft.x+nextRight.x-left.x-right.x)*this.cellW;
+          const dy=(nextLeft.y+nextRight.y-left.y-right.y)*this.cellH;
+          const ramp=GrassBlade.ramps[Math.abs(dx)<.22*Math.abs(dy) ? 0 : dx>0 ? 1 : 2];
+          this.rasterTriangle(hits,left,right,nextLeft,material,ramp);
+          this.rasterTriangle(hits,right,nextLeft,nextRight,material,ramp);
+        }
+        left=nextLeft; right=nextRight;
+      }
+    }
+    return hits;
   }
 
   draw(now, sunlight) {
@@ -104,13 +152,16 @@ class Seabed {
     const water = [.028+.056*sunlight,.055+.08*sunlight,.077+.079*sunlight];
     const sand = [.75,.65,.45], stone = BedField.rockTint;
     const time = now*.001, ctx = this.ctx;
+    const decorations = this.decorationCells(time);
     ctx.clearRect(0,0,view.w,view.h);
     for (let i=0; i<this.cells.length; i++) {
-      const cell = this.cells[i], material = cell.rock ? stone : sand;
+      const cell = this.cells[i], item = decorations.get(cell.index);
+      const visible = item && item.depth < cell.eyeDepth;
+      const material = visible ? item.material : cell.rock ? stone : sand;
       const {qx,qz,fog,sx,sy} = cell;
       const waves = Math.sin(1.8*qx+.8*qz+time*.27+.72*Math.sin(qz-time*.12))+Math.sin(1.9*qz-.52*qx-time*.21);
       const caustic = Math.max(0,1-Math.abs(waves))**5;
-      const direct = cell.direct*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
+      const direct = (visible ? .24+.7*cell.direct : cell.direct)*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
       const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct));
       const litLuma = .2126*lit[0]+.7152*lit[1]+.0722*lit[2];
       const desaturate = .52*fog/BedField.fog;
@@ -124,7 +175,8 @@ class Seabed {
       ctx.globalAlpha = .13+.25*density+.075*(1-sunlight);
       ctx.fillRect(sx-this.cellW/2,sy-this.cellH/2,this.cellW,this.cellH);
       ctx.globalAlpha = 1;
-      ctx.fillText((variant ? BedField.variants : BedField.glyphs)[rank],sx,sy);
+      const ramp = visible ? item.ramp : variant ? BedField.variants : BedField.glyphs;
+      ctx.fillText(ramp[rank],sx,sy);
     }
   }
 }

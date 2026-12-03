@@ -78,9 +78,10 @@ html[data-water="black"] .water-palette { display: none; }
   background: #102129ed; color: #dfedf0; white-space: nowrap; font: 13px/1.5 monospace; }
 #brush-tools input { width: min(22vw,100px); accent-color: #9dd0e1; }
 #brush-tools output { min-width: 5ch; }
-#brush-tools button, #activate-brush { cursor: pointer; padding: 6px 9px; border-radius: 8px;
+#brush-tools button, .decor-brush { cursor: pointer; padding: 6px 9px; border-radius: 8px;
   color: #d9edf3; background: #253e49; border: 1px solid #658492; }
-#activate-brush { margin: 0; width: 100%; }
+.decor-brush { margin: 0; width: 100%; }
+.decor-brush + .decor-brush { margin-top: 8px; }
 #reset-weed { color: #a2afa7; }
 #open-catalog { padding: 0 12px; color: #88edaa; }
 #toolbar button:hover, .item-catalog button:hover { background: #192a20; }
@@ -338,14 +339,16 @@ html[data-water="black"] .water-palette { display: none; }
     <h2 id="decor-title">添加装饰物</h2>
     <button class="close" type="button" popovertarget="decor-catalog" popovertargetaction="hide" aria-label="关闭装饰物目录">[x]</button>
   </header>
-  <button type="button" id="activate-brush">岩石 · 笔刷添加</button>
+  <button type="button" class="decor-brush" data-brush="rock" id="activate-brush">岩石 · 笔刷添加</button>
+  <button type="button" class="decor-brush" data-brush="grass">海草丛 · 笔刷添加</button>
 </section>
 <div id="aquarium-world">
 <canvas id="seabed" aria-label="起伏的字符沙床"></canvas>
 <div id="fish" aria-label="游动的鱼"></div>
 </div>
 <div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
-<div id="brush-tools" hidden role="group" aria-label="岩石笔刷">
+<div id="brush-tools" hidden role="group" aria-label="装饰物笔刷">
+  <span id="brush-kind"></span>
   <label for="brush-size">笔刷直径</label>
   <input id="brush-size" type="range" min="24" max="160" step="4" value="64">
   <output for="brush-size" id="brush-value"></output>
@@ -401,16 +404,16 @@ const aquariumClock = document.querySelector('#aquarium-clock');
 const realMsPerGameDay = 3600000;
 const realMsPerGameMinute = realMsPerGameDay / (24 * 60);
 let seabed;
-const rockBed = new RockBed();
+const decorationBed = new DecorationBed();
 const bedCanvas = document.querySelector('#seabed');
 import('/entities/reef/renderer.js').then(({ ReefRenderer }) => {
-  seabed = new ReefRenderer(bedCanvas,rockBed);
+  seabed = new ReefRenderer(bedCanvas,decorationBed);
 }).catch(error => {
   console.warn('三维海床加载失败，已使用二维字符沙床。', error);
   // A canvas which has acquired WebGL cannot also supply a 2D context.
   const fallback = bedCanvas.cloneNode(false);
   bedCanvas.replaceWith(fallback);
-  seabed = new Seabed(fallback,rockBed);
+  seabed = new Seabed(fallback,decorationBed);
 });
 let sceneryFrame;
 function drawScenery(now) {
@@ -479,7 +482,7 @@ const catalog = document.querySelector('#catalog');
 const decorations = [];
 function resetScene() {
   finishBrush();
-  rockBed.clear();
+  decorationBed.clear();
   FishWorld.camera.restore();
   FishWorld.camera.seen.clear();
   Sardine.clear();
@@ -555,7 +558,12 @@ function updateBrushSize() {
 }
 updateBrushSize();
 brushSize.addEventListener('input',updateBrushSize);
-document.querySelector('#activate-brush').addEventListener('click',() => {
+let brushKind = 'rock';
+document.querySelector('#decor-catalog').addEventListener('click', event => {
+  const button = event.target.closest('[data-brush]');
+  if (!button) return;
+  brushKind = button.dataset.brush;
+  document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛'}[brushKind];
   document.querySelector('#decor-catalog').hidePopover();
   paintSurface.hidden = brushTools.hidden = false;
   brushSize.focus();
@@ -572,7 +580,7 @@ document.addEventListener('keydown',event => {
 function stampAt(x,y) {
   if (!seabed?.field) return;
   const camera = FishWorld.camera, p = camera.worldPoint(x,y);
-  rockBed.stamp(TankView.forSize(),seabed.field,p.x,p.y,brushSize.valueAsNumber/2,camera.scale);
+  decorationBed.stamp(TankView.forSize(),seabed.field,p.x,p.y,brushSize.valueAsNumber/2,camera.scale,brushKind);
 }
 function moveCircle(event) {
   circle.hidden = false;
