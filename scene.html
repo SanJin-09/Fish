@@ -7,6 +7,21 @@
 <style>
 :root { --bracket-size: 12px; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { filter: url(#crt-filter); }
+html::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse farthest-corner at center,
+      transparent 0%, rgb(0 0 0 / .0175) 50%, rgb(0 0 0 / .035) 70.71%, rgb(0 0 0 / .07) 100%),
+    repeating-linear-gradient(to bottom,
+      rgb(0 0 0 / .27) 0 .5px, rgb(0 0 0 / .135) 1px, transparent 1.5px 3px);
+}
+html[data-crt="off"]::after { display: none; }
+html[data-crt="off"] body { filter: none; }
 html {
   background: #000;
   --surface: #0ccfb8;
@@ -290,6 +305,34 @@ body::before {
 </style>
 </head>
 <body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden">
+  <filter id="crt-filter" x="-1%" y="-1%" width="102%" height="102%" color-interpolation-filters="sRGB">
+    <feComponentTransfer in="SourceGraphic" result="highlights">
+      <feFuncR type="linear" slope="4" intercept="-3" />
+      <feFuncG type="linear" slope="4" intercept="-3" />
+      <feFuncB type="linear" slope="4" intercept="-3" />
+      <feFuncA type="identity" />
+    </feComponentTransfer>
+    <feGaussianBlur in="highlights" stdDeviation="6" result="soft-bloom" />
+    <feComponentTransfer in="soft-bloom" result="bloom">
+      <feFuncR type="linear" slope=".43" />
+      <feFuncG type="linear" slope=".43" />
+      <feFuncB type="linear" slope=".43" />
+      <feFuncA type="identity" />
+    </feComponentTransfer>
+    <feComposite in="SourceGraphic" in2="bloom" operator="arithmetic" k2="1" k3="1" result="lit" />
+    <feColorMatrix in="lit" type="matrix"
+      values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red" />
+    <feColorMatrix in="lit" type="matrix"
+      values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green" />
+    <feColorMatrix in="lit" type="matrix"
+      values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue" />
+    <feOffset in="red" dx="-1.5" dy="0" result="red-shifted" />
+    <feOffset in="blue" dx="1.5" dy="0" result="blue-shifted" />
+    <feBlend in="red-shifted" in2="green" mode="screen" result="red-green" />
+    <feBlend in="red-green" in2="blue-shifted" mode="screen" />
+  </filter>
+</svg>
 <canvas id="beam-glyphs" aria-hidden="true"></canvas>
 <details id="lighting">
   <summary>调色</summary>
@@ -310,6 +353,7 @@ body::before {
 </details>
 <div id="toolbar" role="group" aria-label="水族箱工具">
   <button id="shovel" type="button" aria-pressed="false" aria-label="拿起铲子" title="拿起铲子">[ <span>D<span class="shaft">====</span>[)</span> ]</button>
+  <button id="crt-toggle" type="button" aria-pressed="true" aria-label="CRT 效果">[ CRT ]</button>
   <button id="reset-weed" type="button" aria-label="重置水族箱">[ 重置 ]</button>
   <button id="open-catalog" type="button" popovertarget="catalog">[ + 添加 ]</button>
 </div>
@@ -355,6 +399,13 @@ body::before {
 <script src="/entities/effects/bubble.js"></script>
 <script>
 const lightingForm = document.querySelector('#lighting form');
+const crtToggle = document.querySelector('#crt-toggle');
+crtToggle.addEventListener('click', () => {
+  const enabled = crtToggle.getAttribute('aria-pressed') === 'true';
+  crtToggle.setAttribute('aria-pressed', String(!enabled));
+  document.documentElement.dataset.crt = enabled ? 'off' : 'on';
+});
+
 function updateLighting() {
   for (const input of lightingForm.querySelectorAll('input[name]')) {
     const unit = input.dataset.unit;
