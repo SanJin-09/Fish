@@ -9,9 +9,14 @@ class DecorationBed {
     this.version = 0; // Rock changes require rebuilding the solid height field.
     this.tufts = [];
     this.grassVersion = 0;
+    this.corals = [];
+    this.coralVersion = 0;
+    this.traceRock = CoralColony.traceEllipsoid;
   }
 
   clear() {
+    this.corals.length = 0;
+    this.coralVersion++;
     this.tufts.length = 0;
     this.grassVersion++;
     this.rocks.length = 0;
@@ -30,6 +35,7 @@ class DecorationBed {
   stamp(view,field,x,y,radius,zoom,kind = 'rock') {
     const count = Math.max(1,Math.round(radius*radius/600));
     const reach = radius/zoom, attempts = DecorationBed.brushAttempts;
+    if (kind === 'coral') return CoralColony.paint(this,view,field,x,y,reach,count);
     for (let i=0; i<count; i++) {
       const rotation = Math.random()*Math.PI*2;
       for (let attempt=0; attempt<attempts; attempt++) {
@@ -47,7 +53,8 @@ class DecorationBed {
   }
 
   placeRock(p) {
-    const gap = Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.tufts,'radius'));
+    const gap = Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.tufts,'radius'),
+      this.clearance(p,this.corals,'radius'));
     // The 1.25 margin encloses both the tilted mesh and the height-field ellipsoid.
     const axisLimit = gap/1.25;
     const maxSize = Math.min(DecorationBed.maxRockSize,axisLimit);
@@ -64,7 +71,7 @@ class DecorationBed {
 
   plantTuft(p) {
     const grassGap = this.clearance(p,this.tufts,'rootRadius');
-    const rockGap = this.clearance(p,this.rocks,'radius');
+    const rockGap = Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.corals,'radius'));
     // At the sand, the widest ribbon extends .28 of its width beyond its root.
     // Above the sand neighbouring tufts can share canopy space.
     const rootsPerSize = .75+.28*.74;
@@ -177,5 +184,250 @@ class BedField {
     const tx = u-i, tz = v-j;
     return (values[k]*(1-tx)+values[k+1]*tx)*(1-tz)
       + (values[k+this.cols]*(1-tx)+values[k+this.cols+1]*tx)*tz;
+  }
+}
+
+// Painted coral colonies. The rock surface is picked in world space before
+// any branches are generated, so picking is independent of the ASCII grid.
+class CoralColony {
+  // Volume is the colony's growth envelope (pi * radius² * height) in world units³.
+  // Hollow cups and gaps between branches count towards the space a colony occupies.
+  static types = [
+    {id:'staghorn',name:'鹿角珊瑚',volume:[1.4,40],aspect:2.25,foot:.18,glyphs:'yYyYYvYYXK#@',color:[1,.28,.18]},
+    {id:'brain',name:'脑珊瑚',volume:[2.4,28],aspect:1.04,foot:.48,glyphs:'~s~sS%S%8&8@',color:[.49,.88,.22]},
+    {id:'tube',name:'管状珊瑚',volume:[.48,16],aspect:2.45,foot:.24,glyphs:'oouuOO0U0O@@',color:[.68,.36,1]},
+    {id:'table',name:'桌状珊瑚',volume:[7.5,54],aspect:.81,foot:.19,glyphs:'-__=====++==',color:[1,.61,.12]}
+  ];
+  static sites = new WeakMap();
+
+  // Canvas renders the upper envelope of this same yawed ellipsoid.
+  static traceEllipsoid(rock,origin,dir) {
+    const c=Math.cos(rock.angle), s=Math.sin(rock.angle);
+    const local = (x,y,z) => [(c*x-s*z)/rock.sx,y/rock.sy,(s*x+c*z)/rock.sz];
+    const a=local(origin.x-rock.x,origin.y-rock.y,origin.z-rock.z);
+    const b=local(dir.x,dir.y,dir.z);
+    const bb=b[0]**2+b[1]**2+b[2]**2, ab=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const disc=ab*ab-bb*(a[0]**2+a[1]**2+a[2]**2-1);
+    if (disc<0) return null;
+    const t=(-ab-Math.sqrt(disc))/bb;
+    if (t<0) return null;
+    const u=(a[0]+t*b[0])/rock.sx, v=(a[1]+t*b[1])/rock.sy, w=(a[2]+t*b[2])/rock.sz;
+    return {x:origin.x+t*dir.x,y:origin.y+t*dir.y,z:origin.z+t*dir.z,up:v/Math.hypot(u,v,w)};
+  }
+
+  static topSites(bed,rock) {
+    let sites=this.sites.get(rock);
+    if (sites) return sites;
+    sites=[];
+    const c=Math.cos(rock.angle), s=Math.sin(rock.angle);
+    for (let ring=0;ring<=3;ring++) {
+      const steps=Math.max(1,ring*6);
+      for (let i=0;i<steps;i++) {
+        const angle=(i+.5*ring)*2*Math.PI/steps;
+        const u=.28*ring*rock.sx*Math.cos(angle), v=.28*ring*rock.sz*Math.sin(angle);
+        const origin={x:rock.x+c*u+s*v,y:rock.y+rock.radius+1,z:rock.z-s*u+c*v};
+        const site=bed.traceRock(rock,origin,{x:0,y:-1,z:0});
+        if (site && site.up>.35) sites.push(site);
+      }
+    }
+    this.sites.set(rock,sites);
+    return sites;
+  }
+
+  static paint(bed,view,field,x,y,reach,count) {
+    const nearby=bed.rocks.filter(rock => {
+      const p=view.projectWorld(rock.x,rock.y,rock.z);
+      return Math.hypot(p.x-x,p.y-y)<=reach+view.scale*rock.radius;
+    });
+    const dir={x:-view.sinY*view.cosP,y:-view.sinP,z:-view.cosY*view.cosP};
+    const rayOrigin=(sx,sy) => {
+      const base=view.flatAt(sx,sy);
+      const height=field.maxHeight+2*DecorationBed.maxRockSize+2;
+      return {x:base.x+height*dir.x/dir.y,y:height,z:base.z+height*dir.z/dir.y};
+    };
+    const centre=rayOrigin(x,y), candidates=[];
+    for (const rock of nearby) {
+      const direct=bed.traceRock(rock,centre,dir);
+      const sites=this.topSites(bed,rock);
+      for (const p of direct ? [direct,...sites] : sites) {
+        if (p.up<=.35 || p.y<=field.sample(p.x,p.z,field.ground)+.04) continue;
+        const screen=view.projectWorld(p.x,p.y,p.z);
+        const distance=Math.hypot(screen.x-x,screen.y-y);
+        if (distance<=reach+1e-6) candidates.push({rock,p,screen,distance});
+      }
+    }
+    candidates.sort((a,b)=>a.distance-b.distance || b.p.y-a.p.y);
+    let placed=0;
+    for (const {rock,p,screen} of candidates) {
+      const capacity=Math.max(1,Math.floor(.65*rock.sx*rock.sz));
+      if ((rock.coralCount || 0)>=capacity) continue;
+      const gap=Math.min(bed.clearance(p,bed.corals,'radius'),bed.clearance(p,bed.tufts,'radius'));
+      let limit=Math.min(.96*Math.min(rock.sx,rock.sz),gap);
+      for (const other of bed.rocks) if (other!==rock)
+        limit=Math.min(limit,Math.hypot(other.x-p.x,other.z-p.z)-other.radius);
+      if (limit<=0) continue;
+      const fits=this.types.filter(type=>Math.PI*limit**3*type.aspect>=type.volume[0]);
+      if (!fits.length) continue;
+      const origin=rayOrigin(screen.x,screen.y);
+      const hidden=nearby.some(other => {
+        const hit=bed.traceRock(other,origin,dir);
+        return hit && hit.y>p.y+.012;
+      });
+      if (hidden) continue;
+      const ground=Seabed.hit(view,field,screen.x,screen.y,field.ground);
+      if (ground && ground.y>p.y+.025) continue;
+      const colony=this.fit(bed,field,rock,p,limit,fits);
+      if (!colony) continue;
+      bed.corals.push(colony);
+      rock.coralCount=(rock.coralCount || 0)+1;
+      bed.coralVersion++;
+      if (++placed===count) break;
+    }
+    return placed;
+  }
+
+  static fit(bed,field,rock,p,limit,fits) {
+    while (fits.length) {
+      const index=Math.floor(Math.random()*fits.length);
+      const [type]=fits.splice(index,1);
+      const [min,max]=type.volume;
+      const available=Math.min(max,Math.PI*limit**3*type.aspect);
+      const volume=min+(available-min)*Math.random();
+      for (const v of new Set([volume,min])) {
+        const radius=Math.cbrt(v/(Math.PI*type.aspect));
+        let supported=true;
+        for (let i=0;i<8;i++) {
+          const angle=i*Math.PI/4;
+          const x=p.x+radius*type.foot*Math.cos(angle), z=p.z+radius*type.foot*Math.sin(angle);
+          const base=bed.traceRock(rock,{x,y:rock.y+rock.radius+1,z},{x:0,y:-1,z:0});
+          if (!base || base.y<field.sample(x,z,field.ground)+.02 || Math.abs(base.y-p.y)>.35*radius) {
+            supported=false;
+            break;
+          }
+        }
+        if (supported) return this.grow(rock,p,type,radius,v);
+      }
+    }
+  }
+
+  static grow(rock,p,type,radius,volume) {
+    const mesh=new CoralGeometry(p,radius,type);
+    mesh[type.id]();
+    return {x:p.x,y:p.y,z:p.z,rock,radius,volume,type,faces:mesh.faces};
+  }
+}
+
+// Mesh profiles use horizontal units of colony radius and vertical units of
+// colony height. The same coloured triangles drive the GPU and Canvas paths.
+class CoralGeometry {
+  constructor(p,radius,type) {
+    this.p=p;
+    this.radius=radius;
+    this.height=radius*type.aspect;
+    this.color=type.color.map(c=>c*(.92+.12*Math.random()));
+    this.rotation=Math.random()*2*Math.PI;
+    this.faces=[];
+  }
+
+  point(x,y,z) {
+    return {x:this.p.x+x*this.radius,y:this.p.y+y*this.height,z:this.p.z+z*this.radius};
+  }
+
+  ring(x,y,z,r,n,profile) {
+    return Array.from({length:n},(_,i)=>{
+      const a=this.rotation+i*2*Math.PI/n;
+      const [width,h]=profile ? profile(a) : [r,y];
+      return this.point(x+width*Math.cos(a),h,z+width*Math.sin(a));
+    });
+  }
+
+  join(lower,upper,light) {
+    for (let i=0;i<lower.length;i++) {
+      const j=(i+1)%lower.length;
+      const shade=typeof light==='function' ? light(i) : light;
+      const color=this.color.map(c=>c*shade);
+      this.faces.push([lower[i],upper[i],lower[j],color],[lower[j],upper[i],upper[j],color]);
+    }
+  }
+
+  cap(ring,centre,light) {
+    const color=this.color.map(c=>c*light);
+    for (let i=0;i<ring.length;i++) this.faces.push([ring[i],centre,ring[(i+1)%ring.length],color]);
+  }
+
+  staghorn() {
+    const shoot=(from,angle,reach,rise,width,tip,light)=>{
+      const [x,y,z]=from, end=[x+reach*Math.cos(angle),y+rise,z+reach*Math.sin(angle)];
+      const top=this.ring(...end,tip,7);
+      this.join(this.ring(x,y,z,width,7),top,light);
+      this.cap(top,this.point(...end),light*1.15);
+      return end;
+    };
+    const fork=shoot([0,-.09,0],0,0,.29,.18,.16,.8);
+    // Fan the antlers around the screen-right axis of the fixed camera.
+    const axis=-TankView.yaw*Math.PI/180+.48*Math.sin(this.rotation);
+    for (const side of [0,Math.PI]) {
+      const a=axis+side;
+      const elbow=shoot(fork,a,.37,.20+.07*Math.random(),.16,.13,.94);
+      const joint=shoot(elbow,a,.32,.14+.09*Math.random(),.14,.11,1);
+      shoot(elbow,a+Math.PI-.55,.14,.35+.16*Math.random(),.105,.055,1.22);
+      shoot(joint,a+.32,.19,.28+.10*Math.random(),.11,.06,1.23);
+    }
+    shoot(fork,axis+Math.PI/2,.29,.41,.115,.065,1.06);
+  }
+
+  brain() {
+    const n=36, layers=12;
+    let lower=this.ring(0,-.16,0,.47,n);
+    // Meandering ridges run across the dome in continuous object space.
+    const groove=(x,y,z)=>Math.cos(15*x+2.7*Math.sin(3.7*z+1.8*y)+1.3*Math.sin(5*y-2*z)+this.rotation);
+    for (let j=0;j<layers;j++) {
+      const lat=-.38+(Math.PI/2+.38)*j/layers;
+      const r=.95*Math.cos(lat), h=.28+.68*Math.sin(lat);
+      const relief=a=>groove(r*Math.cos(a),h,r*Math.sin(a));
+      const upper=this.ring(0,h,0,r,n,a=>[r*(1+.035*relief(a)),h+.035*relief(a)]);
+      this.join(lower,upper,i=>.45+.78*(.5+.5*relief(this.rotation+2*Math.PI*(i+.5)/n)));
+      lower=upper;
+    }
+    this.cap(lower,this.point(0,.96,0),1.06);
+  }
+
+  tube() {
+    const n=14, axis=-TankView.yaw*Math.PI/180+.38*Math.sin(this.rotation);
+    for (const side of [-1,0,1]) {
+      const x=side*Math.cos(axis), z=side*Math.sin(axis);
+      const depth=side===0 ? -.24 : .13;
+      const dx=depth*Math.sin(axis), dz=-depth*Math.cos(axis);
+      const h=side===0 ? 1 : (side===1 ? .47 : .68)+.11*Math.random();
+      const cup=.26+.055*Math.random();
+      const base=this.ring(.08*x,-.08,.08*z,.15,n);
+      const shoulder=this.ring(.60*x+dx,h-.13,.60*z+dz,cup*.88,n);
+      const lip=this.ring(.65*x+dx,h,.65*z+dz,cup,n);
+      const rim=this.ring(.65*x+dx,h+.01,.65*z+dz,cup*.73,n);
+      const well=this.ring(.60*x+dx,h-.24,.60*z+dz,cup*.51,n);
+      this.join(base,shoulder,.89);
+      this.join(shoulder,lip,1.08);
+      this.join(lip,rim,1.55);
+      this.join(rim,well,.30);
+      this.cap(well,this.point(.60*x+dx,h-.24,.60*z+dz),.17);
+    }
+  }
+
+  table() {
+    const n=28;
+    const trunk=this.ring(0,.79,0,.15,n);
+    this.join(this.ring(0,-.11,0,.19,n),trunk,.72);
+    const shelf=(x,z,y,r)=>{
+      const edge=a=>r*(.95+.032*Math.cos(5*a+this.rotation)+.018*Math.sin(9*a));
+      const underside=this.ring(x,y-.10,z,r,n,a=>[edge(a)*.91,y-.10]);
+      const lip=this.ring(x,y,z,r,n,a=>[edge(a),y+.024*Math.sin(3*a)]);
+      const inner=this.ring(x,y+.04,z,.70*r,n);
+      this.join(this.ring(x,y-.25,z,.13,n),underside,.67);
+      this.join(underside,lip,1.35);
+      this.join(lip,inner,1.10);
+      this.cap(inner,this.point(x,y+.065,z),.92);
+    };
+    shelf(.22*Math.cos(this.rotation),.22*Math.sin(this.rotation),.48,.60);
+    shelf(0,0,.93,1);
   }
 }

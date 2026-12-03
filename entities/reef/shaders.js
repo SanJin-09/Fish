@@ -1,6 +1,10 @@
 // The low-resolution pass stores display-space ink in RGB and perceptual
 // luminance in alpha. Blending and output colour transforms are disabled here.
 export const surfaceVertex = `
+  #ifdef CORAL
+    attribute float coralKind;
+    varying float coralRow;
+  #endif
   uniform vec3 rockTint;
   uniform float time;
   varying vec3 worldPoint;
@@ -14,6 +18,10 @@ export const surfaceVertex = `
     vec4 p = vec4(position, 1.0);
     vec3 n = normal;
     mineral = vec3(0.75,0.65,0.45);
+    #ifdef CORAL
+      mineral = color;
+      coralRow = coralKind;
+    #endif
     #ifdef USE_INSTANCING
       p = instanceMatrix * p;
       n = transpose(inverse(mat3(instanceMatrix))) * n;
@@ -37,6 +45,9 @@ export const surfaceVertex = `
 `;
 
 export const surfaceFragment = `
+  #ifdef CORAL
+    varying float coralRow;
+  #endif
   uniform sampler2D heights;
   uniform vec4 fieldUV;
   uniform vec2 heightScale;
@@ -107,6 +118,10 @@ export const surfaceFragment = `
     vec3 beam = mix(vec3(0.30,0.48,0.66),vec3(2.15,1.92,1.56),sunlight)
               * direct*(1.0+detail*sunlight*caustic);
     vec3 lit = mineral*(ambient + beam);
+    #ifdef CORAL
+      // Scattered underwater light keeps the warm branching silhouette legible.
+      lit += mineral*mix(0.10,0.34,sunlight);
+    #endif
     vec3 water = mix(vec3(0.028,0.055,0.077),vec3(0.084,0.135,0.156),sunlight);
     float litLuma = dot(lit,vec3(0.2126,0.7152,0.0722));
     lit = mix(lit,vec3(litLuma),0.52*farSide);
@@ -119,6 +134,9 @@ export const surfaceFragment = `
     float kind = 0.0;
     #ifdef GRASS
       kind = abs(bladeSlope)<0.22 ? 1.0 : (bladeSlope>0.0 ? 2.0 : 3.0);
+    #endif
+    #ifdef CORAL
+      kind = floor(coralRow+0.5);
     #endif
     gl_FragColor = vec4(ink,(kind*25.0+floor(density*24.0+0.5))/255.0);
   }
@@ -153,7 +171,7 @@ export const asciiFragment = `
     // Occasional alternate shapes within the same luminance band.
     float alternate = seed < 0.025 ? step(0.5,hash(index+floor(time*0.65+seed*31.0))) : 0.0;
     float row = kind>0.0 ? kind+1.0 : alternate;
-    vec2 uv = vec2((glyph+fract(cell.x))/glyphCount,(row+fract(cell.y))/5.0);
+    vec2 uv = vec2((glyph+fract(cell.x))/glyphCount,(row+fract(cell.y))/9.0);
     float stroke = texture2D(atlas,uv).a;
     float wash = 0.13 + 0.25*density + 0.075*(1.0-sunlight);
     float coverage = mix(wash,1.0,stroke);

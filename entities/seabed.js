@@ -110,7 +110,20 @@ class Seabed {
 
   decorationCells(time) {
     const view=this.view;
-    const hits=new Map();
+    if (this.coralView!==view || this.coralVersion!==this.bed.coralVersion) {
+      this.coralCells=new Map();
+      const project=p=>{
+        const s=view.projectWorld(p.x,p.y,p.z);
+        return {x:s.x/this.cellW,y:s.y/this.cellH,depth:-s.along*view.cosP-p.y*view.sinP};
+      };
+      for (const coral of this.bed.corals) {
+        for (const [a,b,c,color] of coral.faces)
+          this.rasterTriangle(this.coralCells,project(a),project(b),project(c),color,coral.type.glyphs);
+      }
+      this.coralView=view;
+      this.coralVersion=this.bed.coralVersion;
+    }
+    const hits=new Map(this.coralCells);
     for (const tuft of this.bed.tufts) for (const blade of tuft.blades) {
       let left, right;
       for (let row=0; row<=8; row++) {
@@ -162,7 +175,8 @@ class Seabed {
       const waves = Math.sin(1.8*qx+.8*qz+time*.27+.72*Math.sin(qz-time*.12))+Math.sin(1.9*qz-.52*qx-time*.21);
       const caustic = Math.max(0,1-Math.abs(waves))**5;
       const direct = (visible ? .24+.7*cell.direct : cell.direct)*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
-      const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct));
+      const fill=visible && item===this.coralCells.get(cell.index) ? .10+.24*sunlight : 0;
+      const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct+fill));
       const litLuma = .2126*lit[0]+.7152*lit[1]+.0722*lit[2];
       const desaturate = .52*fog/BedField.fog;
       const rgb = lit.map((v,k) => exposure*(fog*water[k]+(1-fog)*(v+(litLuma-v)*desaturate)));

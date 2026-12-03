@@ -193,6 +193,67 @@ test('the minimum and maximum generated rocks each have twice their previous vol
   }
 });
 
+test('coral anchors to exposed stone, prefers the cursor and snaps only inside the brush', () => {
+  const {TankView,DecorationBed,BedField,context}=scene();
+  TankView.bedHeight=()=>0;
+  vm.runInContext('Math.random=()=>.5',context);
+  const bed=new DecorationBed(), view=TankView.forSize(1000,600), field=new BedField(view,[]);
+  const small={x:0,y:0,z:0,sx:.85,sy:.48,sz:.68,radius:1.07,angle:0};
+  const top=view.projectWorld(0,small.sy,0);
+  const stamp=(x,y,r)=>bed.stamp(view,field,x,y,r,1,'coral');
+  assert.equal(stamp(top.x,top.y,24),0);
+  bed.rocks.push(small);
+  assert.equal(stamp(top.x,top.y,0),1);
+  const first=bed.corals[0];
+  assert.equal(first.rock,small);
+  assert(Math.hypot(first.x,first.y-small.sy,first.z)<1e-6);
+  assert.equal(stamp(top.x,top.y,80),0);
+  const large={...small,x:12,sx:3.2,sy:1.8,sz:2.7,radius:4};
+  bed.rocks.push(large);
+  const peak=view.projectWorld(large.x,large.sy,large.z);
+  const outside=peak.x+large.radius*view.scale+8;
+  assert.equal(stamp(outside,peak.y,6),0);
+  assert(stamp(outside,peak.y,80)>0);
+  assert(stamp(peak.x,peak.y,80)>0 || large.coralCount>=2);
+  const colonies=bed.corals.filter(c=>c.rock===large);
+  assert(colonies.length>=2 && colonies.some(c=>c.radius>first.radius));
+  for (const [i,c] of colonies.entries()) {
+    assert(Math.abs(((c.x-large.x)/large.sx)**2+(c.y/large.sy)**2+(c.z/large.sz)**2-1)<1e-6);
+    for (const other of colonies.slice(i+1))
+      assert(Math.hypot(c.x-other.x,c.z-other.z)>=c.radius+other.radius-1e-8);
+  }
+  bed.clear();
+  assert.equal(bed.corals.length,0);
+  assert.equal(stamp(peak.x,peak.y,80),0);
+});
+
+test('the coral brush samples four distinct forms and keeps their independent growth envelopes', () => {
+  const {TankView,BedField,DecorationBed,context}=scene();
+  TankView.bedHeight=()=>0;
+  const view=TankView.forSize(1200,650), field=new BedField(view,[]);
+  const top=view.projectWorld(0,2,0);
+  const ids=['staghorn','brain','tube','table'];
+  const ramps=new Set(), ranges=new Set();
+  for (const [i,id] of ids.entries()) for (const amount of [0,.99999]) {
+    const bed=new DecorationBed();
+    bed.rocks.push({x:0,y:0,z:0,sx:4,sy:2,sz:4,radius:5,angle:0});
+    vm.runInContext('Math.random=(()=>{let first=true; return ()=>{if(first){first=false;return '+
+      ((i+.5)/4)+'} return '+amount+'}})()',context);
+    assert.equal(bed.stamp(view,field,top.x,top.y,0,1,'coral'),1);
+    const c=bed.corals[0], [lo,hi]=c.type.volume;
+    assert.equal(c.type.id,id);
+    assert(Math.abs(c.volume-(lo+(hi-lo)*amount))<1e-8);
+    assert(Math.abs(Math.PI*c.radius**3*c.type.aspect-c.volume)<1e-8);
+    assert.equal(c.type.glyphs.length,BedField.glyphs.length);
+    for (const [a,b,d] of c.faces) for (const p of [a,b,d])
+      assert(Math.hypot(p.x-c.x,p.z-c.z)<=c.radius+1e-8);
+    ramps.add(c.type.glyphs);
+    ranges.add(c.type.volume.join(','));
+  }
+  assert.equal(ramps.size,4);
+  assert.equal(ranges.size,4);
+});
+
 test('terrain noise joins continuously across lattice cells and stays repeatable', () => {
   const {TankView} = scene();
   const e = 1e-4;

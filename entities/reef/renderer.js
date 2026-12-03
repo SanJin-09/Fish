@@ -5,7 +5,7 @@ const glyphs = BedField.glyphs;
 function glyphAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = glyphs.length * 24;
-  const rows = [glyphs,BedField.variants,...GrassBlade.ramps];
+  const rows = [glyphs,BedField.variants,...GrassBlade.ramps,...CoralColony.types.map(type=>type.glyphs)];
   canvas.height = rows.length*36;
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
@@ -50,6 +50,26 @@ function rockMesh(rocks, geometry, material) {
     mesh.setColorAt(i, color.setRGB(.78+.44*rock.warmth,.90+.20*rock.warmth,1.05-.10*rock.warmth));
   });
   return mesh;
+}
+
+function coralMesh(colonies,material) {
+  const positions=[], colors=[], kinds=[];
+  for (const colony of colonies) {
+    const kind=4+CoralColony.types.indexOf(colony.type);
+    for (const [a,b,c,color] of colony.faces) {
+      for (const p of [a,b,c]) {
+        positions.push(p.x,p.y,p.z);
+        colors.push(...color);
+        kinds.push(kind);
+      }
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('coralKind',new THREE.Float32BufferAttribute(kinds,1));
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry,material);
 }
 
 // One folded, tapered ribbon, instanced once per leaf. Local X bends away
@@ -117,6 +137,19 @@ export class ReefRenderer {
     this.scene.add(this.floor);
     this.rockMaterial = new THREE.ShaderMaterial({...surface, defines: {ROCK: 1}});
     this.rockGeometry = rockGeometry();
+    const picker = new THREE.Mesh(this.rockGeometry,this.rockMaterial);
+    const ray = new THREE.Raycaster(), normalMatrix = new THREE.Matrix3();
+    this.bed.traceRock = (rock,origin,dir) => {
+      setRockTransform(picker,rock);
+      picker.updateMatrixWorld();
+      ray.ray.origin.copy(origin);
+      ray.ray.direction.copy(dir);
+      const hit=ray.intersectObject(picker,false)[0];
+      if (!hit) return null;
+      const up=hit.face.normal.applyNormalMatrix(normalMatrix.getNormalMatrix(picker.matrixWorld)).y;
+      return {x:hit.point.x,y:hit.point.y,z:hit.point.z,up};
+    };
+    this.coralMaterial = new THREE.ShaderMaterial({...surface,defines:{CORAL:1},vertexColors:true});
     this.grassMaterial = new THREE.ShaderMaterial({...surface,defines:{GRASS:1},side:THREE.DoubleSide});
     this.screenUniforms = {
       field: {value: this.target.texture}, time: this.light.time, sunlight: this.light.sunlight,
@@ -200,6 +233,15 @@ export class ReefRenderer {
       this.grass = this.bed.tufts.length ? grassMesh(this.bed.tufts,this.grassMaterial) : null;
       if (this.grass) this.scene.add(this.grass);
       this.grassVersion = this.bed.grassVersion;
+    }
+    if (this.coralVersion !== this.bed.coralVersion) {
+      if (this.coral) {
+        this.scene.remove(this.coral);
+        this.coral.geometry.dispose();
+      }
+      this.coral=this.bed.corals.length ? coralMesh(this.bed.corals,this.coralMaterial) : null;
+      if (this.coral) this.scene.add(this.coral);
+      this.coralVersion=this.bed.coralVersion;
     }
     this.due = now + 100;
     this.light.sunlight.value = sunlight;

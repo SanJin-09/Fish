@@ -78,6 +78,8 @@ html[data-water="black"] .water-palette { display: none; }
   background: #102129ed; color: #dfedf0; white-space: nowrap; font: 13px/1.5 monospace; }
 #brush-tools input { width: min(22vw,100px); accent-color: #9dd0e1; }
 #brush-tools output { min-width: 5ch; }
+#brush-status:not(:empty) { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 6px; background: #102129ed; color: #ffcfb8; }
 #brush-tools button, .decor-brush { cursor: pointer; padding: 6px 9px; border-radius: 8px;
   color: #d9edf3; background: #253e49; border: 1px solid #658492; }
 .decor-brush { margin: 0; width: 100%; }
@@ -341,6 +343,7 @@ html[data-water="black"] .water-palette { display: none; }
   </header>
   <button type="button" class="decor-brush" data-brush="rock" id="activate-brush">岩石 · 笔刷添加</button>
   <button type="button" class="decor-brush" data-brush="grass">海草丛 · 笔刷添加</button>
+  <button type="button" class="decor-brush" data-brush="coral">珊瑚丛 · 岩面笔刷</button>
 </section>
 <div id="aquarium-world">
 <canvas id="seabed" aria-label="起伏的字符沙床"></canvas>
@@ -349,6 +352,7 @@ html[data-water="black"] .water-palette { display: none; }
 <div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
 <div id="brush-tools" hidden role="group" aria-label="装饰物笔刷">
   <span id="brush-kind"></span>
+  <span id="brush-status" role="status"></span>
   <label for="brush-size">笔刷直径</label>
   <input id="brush-size" type="range" min="24" max="160" step="4" value="64">
   <output for="brush-size" id="brush-value"></output>
@@ -551,6 +555,7 @@ const paintSurface = document.querySelector('#paint-surface');
 const brushTools = document.querySelector('#brush-tools');
 const circle = document.querySelector('#brush-circle');
 const brushSize = document.querySelector('#brush-size');
+const brushStatus = document.querySelector('#brush-status');
 let stroke;
 function updateBrushSize() {
   circle.style.width = circle.style.height = brushSize.value+'px';
@@ -563,7 +568,8 @@ document.querySelector('#decor-catalog').addEventListener('click', event => {
   const button = event.target.closest('[data-brush]');
   if (!button) return;
   brushKind = button.dataset.brush;
-  document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛'}[brushKind];
+  document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛',coral:'珊瑚丛'}[brushKind];
+  brushStatus.textContent = brushKind === 'coral' && !decorationBed.rocks.length ? '需要裸露岩面' : '';
   document.querySelector('#decor-catalog').hidePopover();
   paintSurface.hidden = brushTools.hidden = false;
   brushSize.focus();
@@ -580,7 +586,9 @@ document.addEventListener('keydown',event => {
 function stampAt(x,y) {
   if (!seabed?.field) return;
   const camera = FishWorld.camera, p = camera.worldPoint(x,y);
-  decorationBed.stamp(TankView.forSize(),seabed.field,p.x,p.y,brushSize.valueAsNumber/2,camera.scale,brushKind);
+  const placed=decorationBed.stamp(TankView.forSize(),seabed.field,p.x,p.y,brushSize.valueAsNumber/2,camera.scale,brushKind);
+  const message=brushKind==='coral' && !placed ? '需要裸露岩面' : '';
+  if (brushStatus.textContent!==message) brushStatus.textContent=message;
 }
 function moveCircle(event) {
   circle.hidden = false;
