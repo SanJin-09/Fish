@@ -97,7 +97,7 @@ function renderFishPosition(fish, width, height = innerHeight) {
   if (fish.fromX === undefined || fish.constructor.usesSeparationGrid) drawFishAt(fish, fish.x, fish.y);
   // Water absorbs more light farther below the surface.
   const submersion = Math.max(0, Math.min(1, fish.y / Math.max(1, height)));
-  const light = Math.round(103 - 17 * submersion);
+  const light = Math.round(103 - 17 * submersion + 42*(fish.kelpGlow || 0));
   if (fish.waterLight !== light) {
     fish.waterLight = light;
     if (!fish.batched) sprite.style.setProperty('--water-light', light / 100);

@@ -8,7 +8,7 @@ function scene() {
   const context = vm.createContext({innerWidth: 800, innerHeight: 600, document: {
     createElement: () => ({style: {setProperty() {}}, offsetWidth: 20, offsetHeight: 80})
   }});
-  const files = ['depth', 'tank-view', 'reef/landscape', 'seabed', 'organisms/decoration'];
+  const files = ['depth', 'tank-view', 'reef/landscape', 'kelp-canvas', 'seabed', 'organisms/decoration'];
   const source = files.map(f => fs.readFileSync(path.join(__dirname, '../entities', f + '.js'), 'utf8')).join('\n');
   return {...vm.runInContext(source + '\n({Depth, TankView, Seabed, BedField, Decoration, DecorationBed})', context), context};
 }
@@ -252,6 +252,28 @@ test('the coral brush samples four distinct forms and keeps their independent gr
   }
   assert.equal(ramps.size,4);
   assert.equal(ranges.size,4);
+});
+
+test('kelp brush grows anchored 20–30 section habitats with separate roots and overlapping leaves', () => {
+  const {DecorationBed,TankView,BedField,context}=scene();
+  TankView.bedHeight=()=>0;
+  const view=TankView.forSize(800,600),field=new BedField(view,[]);
+  for(const random of [0,.99999]) {
+    vm.runInContext('Math.random=()=>'+random,context);
+    const bed=new DecorationBed(), centre=view.projectWorld(0,0,0);
+    bed.stamp(view,field,centre.x,centre.y,12,1,'kelp');
+    const [kelp]=bed.kelps;
+    assert.equal(kelp.count,random ? 30 : 20);
+    assert.equal(kelp.stars.length,random ? 0 : 20);
+    assert(kelp.vertices[0].amplitude===0 && kelp.indices.length>0);
+    assert.equal(bed.habitats[0].groupCapacity,2);
+    assert(!bed.placeRock(kelp) && !bed.plantTuft(kelp) && !bed.plantKelp(kelp));
+    assert(!bed.plantKelp({x:kelp.x+2.49,z:kelp.z}));
+    assert(bed.plantKelp({x:kelp.x+2.5,z:kelp.z}));
+    assert(bed.plantTuft({x:kelp.x-1.45,z:kelp.z}));
+    bed.clear();
+    assert.equal(bed.kelps.length+bed.habitats.length,0);
+  }
 });
 
 test('terrain noise joins continuously across lattice cells and stays repeatable', () => {

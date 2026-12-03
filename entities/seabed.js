@@ -91,7 +91,7 @@ class Seabed {
     }
   }
 
-  rasterTriangle(hits,a,b,c,material,ramp) {
+  rasterTriangle(hits,a,b,c,material,ramp,glow=0) {
       const abx=b.x-a.x, aby=b.y-a.y, acx=c.x-a.x, acy=c.y-a.y;
       const area = abx*acy-aby*acx;
       if (Math.abs(area)<1e-7) return;
@@ -104,7 +104,7 @@ class Seabed {
         const u=(x*acy-y*acx)/area, v=(abx*y-aby*x)/area;
         if (u<0 || v<0 || u+v>1) continue;
         const depth=a.depth+u*(b.depth-a.depth)+v*(c.depth-a.depth), key=j*this.cols+i;
-        if (depth < (hits.get(key)?.depth ?? Infinity)) hits.set(key,{depth,material,ramp});
+        if (depth < (hits.get(key)?.depth ?? Infinity)) hits.set(key,{depth,material,ramp,glow});
       }
   }
 
@@ -124,6 +124,19 @@ class Seabed {
       this.coralVersion=this.bed.coralVersion;
     }
     const hits=new Map(this.coralCells);
+    for(const plant of this.bed.kelps) {
+      const points=plant.vertices.map(v=>{
+        const sway=v.amplitude*Math.sin(time*KelpCanvas.frequency*1000+v.phase);
+        const s=view.projectWorld(v.x+sway,v.y,v.z+.32*sway);
+        return {x:s.x/this.cellW,y:s.y/this.cellH,depth:-s.along*view.cosP-v.y*view.sinP};
+      });
+      for(let i=0;i<plant.indices.length;i+=3) {
+        const a=plant.indices[i],b=plant.indices[i+1],c=plant.indices[i+2];
+        const {color,star}=plant.vertices[a];
+        const glow=star && KelpCanvas.night>star.threshold ? .69-.31*Math.cos(time*star.speed+star.phase) : 0;
+        this.rasterTriangle(hits,points[a],points[b],points[c],color,glow ? ReefKelp.starGlyphs : ReefKelp.glyphs,glow);
+      }
+    }
     for (const tuft of this.bed.tufts) for (const blade of tuft.blades) {
       let left, right;
       for (let row=0; row<=8; row++) {
@@ -177,6 +190,7 @@ class Seabed {
       const direct = (visible ? .24+.7*cell.direct : cell.direct)*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
       const fill=visible && item===this.coralCells.get(cell.index) ? .10+.24*sunlight : 0;
       const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct+fill));
+      if (visible && item.glow) for (let k=0;k<3;k++) lit[k]+=item.glow*ReefKelp.glowColor[k];
       const litLuma = .2126*lit[0]+.7152*lit[1]+.0722*lit[2];
       const desaturate = .52*fog/BedField.fog;
       const rgb = lit.map((v,k) => exposure*(fog*water[k]+(1-fog)*(v+(litLuma-v)*desaturate)));

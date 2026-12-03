@@ -343,6 +343,7 @@ html[data-water="black"] .water-palette { display: none; }
   </header>
   <button type="button" class="decor-brush" data-brush="rock" id="activate-brush">岩石 · 笔刷添加</button>
   <button type="button" class="decor-brush" data-brush="grass">海草丛 · 笔刷添加</button>
+  <button type="button" class="decor-brush" data-brush="kelp">巨型海带 · 笔刷添加</button>
   <button type="button" class="decor-brush" data-brush="coral">珊瑚丛 · 岩面笔刷</button>
 </section>
 <div id="aquarium-world">
@@ -364,6 +365,7 @@ html[data-water="black"] .water-palette { display: none; }
 <script src="/entities/depth.js"></script>
 <script src="/entities/tank-view.js"></script>
 <script src="/entities/reef/landscape.js"></script>
+<script src="/entities/kelp-canvas.js"></script>
 <script src="/entities/seabed.js"></script>
 <script src="/entities/aquarium-camera.js"></script>
 <script src="/entities/fish-traits.js"></script>
@@ -420,8 +422,13 @@ import('/entities/reef/renderer.js').then(({ ReefRenderer }) => {
   seabed = new Seabed(fallback,decorationBed);
 });
 let sceneryFrame;
+let nextKelpLight=0;
 function drawScenery(now) {
   seabed?.draw(now, FishWorld.sunlight);
+  if(now>=nextKelpLight && decorationBed.kelps.length) {
+    ReefKelp.lightFish(decorationBed.kelps,FishWorld.fish,now*.001);
+    nextKelpLight=now+150;
+  }
   sceneryFrame = requestAnimationFrame(drawScenery);
 }
 const timeSlider = document.querySelector('#clock-slider');
@@ -474,6 +481,7 @@ function updateAquariumClock() {
     document.documentElement.dataset.sun = hour < 12 ? 'rising' : 'setting';
   }
   FishWorld.sunlight = sunlight;
+  KelpCanvas.night=Math.max(0,Math.min(30,Math.max(390-minuteOfDay,minuteOfDay-1080)));
   style.setProperty('--sunlight', sunlight.toFixed(4));
   clockTimer = setTimeout(updateAquariumClock, realMsPerGameMinute - now % realMsPerGameMinute);
 }
@@ -568,7 +576,7 @@ document.querySelector('#decor-catalog').addEventListener('click', event => {
   const button = event.target.closest('[data-brush]');
   if (!button) return;
   brushKind = button.dataset.brush;
-  document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛',coral:'珊瑚丛'}[brushKind];
+  document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛',kelp:'巨型海带',coral:'珊瑚丛'}[brushKind];
   brushStatus.textContent = brushKind === 'coral' && !decorationBed.rocks.length ? '需要裸露岩面' : '';
   document.querySelector('#decor-catalog').hidePopover();
   paintSurface.hidden = brushTools.hidden = false;
@@ -635,22 +643,22 @@ const inventory = [
     spawn: () => releaseFish(new Sardine(fishLayer)) },
   ...Clownfish.species.map(species => ({
     name: species.name, species,
-    spawn: () => releaseFish(Clownfish.add(fishLayer, decorations, species)),
+    spawn: () => releaseFish(Clownfish.add(fishLayer, decorationBed.habitats, species)),
   })),
   { name: '浪人鲹', glyph: '<O::)==<#', color: '#758792',
-    spawn: () => releaseFish(new Trevally(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Trevally(fishLayer, decorationBed.habitats)) },
   { name: '康氏马鞭鱼',
-    spawn: () => releaseFish(new Cornetfish(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Cornetfish(fishLayer, decorationBed.habitats)) },
   { name: '阿拉巴石斑鱼',
-    spawn: () => releaseFish(new Grouper(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Grouper(fishLayer, decorationBed.habitats)) },
   { name: '鲯鳅',
-    spawn: () => releaseFish(new MahiMahi(fishLayer, decorations)) },
+    spawn: () => releaseFish(new MahiMahi(fishLayer, decorationBed.habitats)) },
   { name: '翻车鱼',
-    spawn: () => releaseFish(new Sunfish(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Sunfish(fishLayer, decorationBed.habitats)) },
   { name: '黑鳍礁鲨',
-    spawn: () => releaseFish(new Blacktip(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Blacktip(fishLayer, decorationBed.habitats)) },
   { name: Porcupinefish.species.name, species: Porcupinefish.species,
-    spawn: () => releaseFish(new Porcupinefish(fishLayer, decorations)) },
+    spawn: () => releaseFish(new Porcupinefish(fishLayer, decorationBed.habitats)) },
 ];
 const items = document.querySelector('#items');
 const spawn = document.querySelector('#spawn');

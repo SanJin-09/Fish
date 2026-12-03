@@ -92,7 +92,7 @@ class SceneBatch {
       return;
     }
     const x = entity.screenX, y = entity.screenY;
-    const opacity = visibility * ambient * (entity.waterLight ?? 100) / 103;
+    const opacity = Math.min(1,visibility * ambient * (entity.waterLight ?? 100) / 103);
     if (entity.kelpLights?.length) {
       FishCanvas.draw(entity, now);
       const size = entity.pen.canvas.width / scale;

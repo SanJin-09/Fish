@@ -8,6 +8,9 @@ class DecorationBed {
     this.rocks = [];
     this.version = 0; // Rock changes require rebuilding the solid height field.
     this.tufts = [];
+    this.kelps = [];
+    this.habitats = [];
+    this.kelpVersion = 0;
     this.grassVersion = 0;
     this.corals = [];
     this.coralVersion = 0;
@@ -15,6 +18,8 @@ class DecorationBed {
   }
 
   clear() {
+    this.kelps.length = this.habitats.length = 0;
+    this.kelpVersion++;
     this.corals.length = 0;
     this.coralVersion++;
     this.tufts.length = 0;
@@ -46,7 +51,7 @@ class DecorationBed {
         const angle = rotation+attempt*Math.PI*(3-Math.sqrt(5));
         const p = Seabed.hit(view,field,x+Math.cos(angle)*offset,y+Math.sin(angle)*offset,field.ground);
         if (!p) continue;
-        const planted=kind==='grass' ? this.plantTuft(p) : this.placeRock(p);
+        const planted=kind==='kelp' ? this.plantKelp(p) : kind==='grass' ? this.plantTuft(p) : this.placeRock(p);
         if (planted) break;
       }
     }
@@ -54,7 +59,7 @@ class DecorationBed {
 
   placeRock(p) {
     const gap = Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.tufts,'radius'),
-      this.clearance(p,this.corals,'radius'));
+      this.clearance(p,this.corals,'radius'),this.clearance(p,this.kelps,'radius'));
     // The 1.25 margin encloses both the tilted mesh and the height-field ellipsoid.
     const axisLimit = gap/1.25;
     const maxSize = Math.min(DecorationBed.maxRockSize,axisLimit);
@@ -70,7 +75,7 @@ class DecorationBed {
   }
 
   plantTuft(p) {
-    const grassGap = this.clearance(p,this.tufts,'rootRadius');
+    const grassGap = this.rootClearance(p);
     const rockGap = Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.corals,'radius'));
     // At the sand, the widest ribbon extends .28 of its width beyond its root.
     // Above the sand neighbouring tufts can share canopy space.
@@ -104,6 +109,23 @@ class DecorationBed {
     }
     this.tufts.push({x:p.x,z:p.z,radius,rootRadius,shoots,blades});
     this.grassVersion++;
+    return true;
+  }
+
+  rootClearance(p) {
+    return Math.min(this.clearance(p,this.tufts,'rootRadius'),this.clearance(p,this.kelps,'rootRadius'));
+  }
+
+  plantKelp(p) {
+    if (this.kelps.some(k=>Math.hypot(k.x-p.x,k.z-p.z)<ReefKelp.minSpacing)) return false;
+    if (this.clearance(p,this.tufts,'rootRadius')<ReefKelp.rootRadius) return false;
+    const rockGap=Math.min(this.clearance(p,this.rocks,'radius'),this.clearance(p,this.corals,'radius'));
+    if (rockGap<ReefKelp.radius) return false;
+    const plant=new ReefKelp(p);
+    this.kelps.push(plant);
+    if (Math.abs(p.x)<=TankView.width/2 && Math.abs(p.z)<=TankView.depth/2)
+      this.habitats.push(plant.habitat());
+    this.kelpVersion++;
     return true;
   }
 
@@ -261,7 +283,7 @@ class CoralColony {
     for (const {rock,p,screen} of candidates) {
       const capacity=Math.max(1,Math.floor(.65*rock.sx*rock.sz));
       if ((rock.coralCount || 0)>=capacity) continue;
-      const gap=Math.min(bed.clearance(p,bed.corals,'radius'),bed.clearance(p,bed.tufts,'radius'));
+      const gap=Math.min(bed.clearance(p,bed.corals,'radius'),bed.clearance(p,bed.tufts,'radius'),bed.clearance(p,bed.kelps,'radius'));
       let limit=Math.min(.96*Math.min(rock.sx,rock.sz),gap);
       for (const other of bed.rocks) if (other!==rock)
         limit=Math.min(limit,Math.hypot(other.x-p.x,other.z-p.z)-other.radius);

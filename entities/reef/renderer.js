@@ -5,7 +5,7 @@ const glyphs = BedField.glyphs;
 function glyphAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = glyphs.length * 24;
-  const rows = [glyphs,BedField.variants,...GrassBlade.ramps,...CoralColony.types.map(type=>type.glyphs)];
+  const rows = [glyphs,BedField.variants,...GrassBlade.ramps,...CoralColony.types.map(type=>type.glyphs),ReefKelp.glyphs,ReefKelp.starGlyphs];
   canvas.height = rows.length*36;
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
@@ -74,6 +74,30 @@ function coralMesh(colonies,material) {
 
 // One folded, tapered ribbon, instanced once per leaf. Local X bends away
 // from the root, Y grows upwards and Z spans the two sides of the midrib.
+function kelpMesh(plants,material) {
+  const positions=[],colors=[],waves=[],lights=[],indices=[];
+  for (const plant of plants) {
+    const offset=positions.length/3;
+    for(const v of plant.vertices) {
+      positions.push(v.x,v.y,v.z);
+      colors.push(...v.color);
+      waves.push(v.amplitude,v.phase);
+      lights.push(v.star?.threshold ?? 31,v.star?.speed ?? 0,v.star?.phase ?? 0);
+    }
+    for(const i of plant.indices) indices.push(i+offset);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.setAttribute('kelpWave',new THREE.Float32BufferAttribute(waves,2));
+  g.setAttribute('kelpLight',new THREE.Float32BufferAttribute(lights,3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  g.boundingSphere.radius+=.4;
+  return new THREE.Mesh(g,material);
+}
+
 function grassMesh(tufts, material) {
   const vertices = [], uvs = [], indices = [];
   for (let row=0; row<=8; row++) {
@@ -151,6 +175,9 @@ export class ReefRenderer {
     };
     this.coralMaterial = new THREE.ShaderMaterial({...surface,defines:{CORAL:1},vertexColors:true});
     this.grassMaterial = new THREE.ShaderMaterial({...surface,defines:{GRASS:1},side:THREE.DoubleSide});
+    this.light.kelpNight={value:0};
+    this.light.kelpGlowColor={value:new THREE.Vector3(...ReefKelp.glowColor)};
+    this.kelpMaterial=new THREE.ShaderMaterial({...surface,defines:{KELP:1},side:THREE.DoubleSide,vertexColors:true});
     this.screenUniforms = {
       field: {value: this.target.texture}, time: this.light.time, sunlight: this.light.sunlight,
       cells: {value: new THREE.Vector2()}, atlas: {value: glyphAtlas()}, glyphCount: {value: glyphs.length},
@@ -243,6 +270,16 @@ export class ReefRenderer {
       if (this.coral) this.scene.add(this.coral);
       this.coralVersion=this.bed.coralVersion;
     }
+    if (this.kelpVersion!==this.bed.kelpVersion) {
+      if(this.kelp) {
+        this.scene.remove(this.kelp);
+        this.kelp.geometry.dispose();
+      }
+      this.kelp=this.bed.kelps.length ? kelpMesh(this.bed.kelps,this.kelpMaterial) : null;
+      if(this.kelp) this.scene.add(this.kelp);
+      this.kelpVersion=this.bed.kelpVersion;
+    }
+    this.light.kelpNight.value=KelpCanvas.night;
     this.due = now + 100;
     this.light.sunlight.value = sunlight;
     this.light.time.value = now*.001;

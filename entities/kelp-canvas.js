@@ -111,3 +111,94 @@ class KelpCanvas {
     }
   }
 }
+
+class ReefKelp {
+  static radius=2.1;
+  static rootRadius=.55;
+  static minSpacing=2.5;
+  static glowColor=[.025,1.35,2.8];
+  static glyphs=".:(/f|)}ffH#";
+  static starGlyphs="************";
+
+  constructor(p) {
+    this.x=p.x; this.z=p.z;
+    this.y=TankView.bedHeight(p.x,p.z)-.06;
+    this.radius=ReefKelp.radius;
+    this.rootRadius=ReefKelp.rootRadius;
+    this.count=20+Math.floor(Math.random()*11);
+    this.step=.52+.12*Math.random();
+    this.phase=Math.random()*2*Math.PI;
+    this.vertices=[]; this.indices=[]; this.stars=[];
+    const baseAngle=Math.random()*Math.PI*2;
+    const centre=level=>[.21*Math.sin(baseAngle+level*.52),.15*Math.cos(baseAngle+level*.52)];
+    const stem=[.30,.38,.085], olive=[.44,.56,.105], gold=[.74,.69,.17];
+    const ring=(x,level,z,r,color,star)=>{
+      return Array.from({length:6},(_,i)=>this.vertex(x+r*Math.cos(i*Math.PI/3),level,z+r*Math.sin(i*Math.PI/3),color,star));
+    };
+    let [cx,cz]=centre(0);
+    let previous=ring(cx,0,cz,.18,stem);
+    for (let i=0;i<this.count;i++) {
+      [cx,cz]=centre(i+1);
+      const top=ring(cx,i+1,cz,.125-.045*i/this.count,stem);
+      for(let j=0;j<6;j++) this.quad(previous[j],top[j],previous[(j+1)%6],top[(j+1)%6]);
+      previous=top;
+      const a=baseAngle+i*2.62, c=Math.cos(a), s=Math.sin(a);
+      const star=Math.random()<.05 ? {speed:2*Math.PI/(4+4*Math.random()),phase:Math.random()*2*Math.PI,
+        threshold:Math.floor(Math.random()*30),level:i+1} : null;
+      const bx=cx+.21*c,bz=cz+.21*s;
+      if(star) this.stars.push({...star,x:this.x+bx,y:this.y+this.step*(i+.90),z:this.z+bz});
+      const middle=ring(bx,i+.90,bz,.20,gold,star);
+      const bottom=this.vertex(cx,i+.55,cz,gold,star), tip=this.vertex(bx,i+1.28,bz,gold,star);
+      for(let j=0;j<6;j++) this.indices.push(bottom,middle[j],middle[(j+1)%6],middle[j],tip,middle[(j+1)%6]);
+      const length=(.8+.49*Math.random())*(1-.36*i/this.count);
+      let last;
+      for(let row=0;row<=6;row++){
+        const t=row/6, width=.025+.28*Math.sin(Math.PI*t), reach=.17+t*length;
+        const level=i+.95+1.10*Math.sin(t*Math.PI*.77)-.35*t;
+        const edge=[-1,0,1].map(side=>{
+          const fold=side===0 ? .20*Math.sin(Math.PI*t) : .12*side*Math.sin(3*Math.PI*t);
+          return this.vertex(cx+c*reach-s*width*side,level+fold,cz+s*reach+c*width*side,side===0 ? gold : olive);
+        });
+        if(last) for(let j=0;j<2;j++) this.quad(last[j],edge[j],last[j+1],edge[j+1]);
+        last=edge;
+      }
+    }
+  }
+
+  vertex(x,level,z,color,star) {
+    return this.vertices.push({x:this.x+x,y:this.y+this.step*level,z:this.z+z,color,star,
+      amplitude:.33*Math.min(1,level/3),phase:this.phase-level*KelpCanvas.phaseStep})-1;
+  }
+
+  quad(a,b,c,d) { this.indices.push(a,b,c,c,b,d); }
+
+  static lightFish(plants,fish,time) {
+    const lights=[];
+    if(KelpCanvas.night) for(const plant of plants) for(const star of plant.stars) {
+      if(KelpCanvas.night<=star.threshold) continue;
+      lights.push({...star,gain:.69-.31*Math.cos(time*star.speed+star.phase)});
+    }
+    const view=TankView.forSize();
+    for(const f of fish) {
+      let gain=0;
+      if(lights.length) {
+        const x=(f.x/view.w-.5)*TankView.width, z=(Depth.zOf(f)/Depth.range-.5)*TankView.depth;
+        const y=TankView.bedHeight(x,z)+(1-f.y/view.h)*TankView.waterHeight;
+        for(const light of lights) {
+          const d2=(x-light.x)**2+(y-light.y)**2+(z-light.z)**2;
+          if(d2<4) gain=Math.max(gain,light.gain*(1-d2/4));
+        }
+      }
+      f.kelpGlow=gain;
+    }
+  }
+
+  habitat() {
+    const plant=this;
+    return {groupCapacity:2,z:(plant.z/TankView.depth+.5)*Depth.range,box(){
+      const view=TankView.forSize(), x=(plant.x/TankView.width+.5)*view.w;
+      const width=2*plant.radius*view.w/TankView.width, height=plant.count*plant.step*view.h/TankView.waterHeight;
+      return {left:x-width/2,right:x+width/2,top:view.h-height,bottom:view.h,width,height};
+    }};
+  }
+}
