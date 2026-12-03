@@ -9,6 +9,7 @@ class FishWorld {
   static schoolMergeInterval = 250;
   static frameId = null;
   static lastDraw = -Infinity;
+  static lastLighting = -Infinity;
   static lastSchoolMerge = -Infinity;
 
   static resize(width) {
@@ -93,13 +94,13 @@ class FishWorld {
     if (FishWorld.frameId != null) cancelAnimationFrame(FishWorld.frameId);
     FishWorld.frameId = null;
     FishWorld.lastDraw = -Infinity;
+    FishWorld.lastLighting = -Infinity;
     FishWorld.lastSchoolMerge = -Infinity;
   }
 
   static frame(now) {
     FishWorld.frameId = null;
-    // High-refresh screens need no more than 60 aquarium draws per second.
-    if (now - FishWorld.lastDraw >= 1000 / 60 - 1) {
+    if (now !== FishWorld.lastDraw) {
       FishWorld.lastDraw = now;
       const width = innerWidth, height = innerHeight;
       FishCanvas.begin(width, height);
@@ -143,10 +144,15 @@ class FishWorld {
         FishWorld.lastSchoolMerge = now;
         FishTraits.mergeSchools(width);
       }
-      FishWorld.updateLighting?.();
+      // Light shafts and kelp pulses move slowly relative to the swimming fish.
+      if (now - FishWorld.lastLighting >= 1000 / 30) {
+        FishWorld.lastLighting = now;
+        FishWorld.updateLighting?.(now);
+      }
       for (const fish of FishWorld.fish) {
         if (fish.art) FishCanvas.draw(fish, now);
       }
+      if (FishCanvas.active) FishWorld.paintCanvasLights?.();
     }
     FishWorld.start();
   }

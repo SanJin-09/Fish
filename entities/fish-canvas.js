@@ -6,11 +6,12 @@ class FishCanvas {
   static layers = [];
   static active = false;
   static pixelRatio = 1;
+  static ambient = 1;
   static width = 0;
   static height = 0;
 
   static begin(width, height) {
-    const active = FishWorld.fish.size >= 64;
+    const active = FishWorld.fish.size >= 64 || (typeof KelpCanvas !== 'undefined' && KelpCanvas.layers.size > 0);
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     if (active !== this.active || width !== this.width || height !== this.height || ratio !== this.pixelRatio) {
       this.reset();
@@ -26,15 +27,17 @@ class FishCanvas {
           canvas.dataset.depth = depth;
           canvas.width = Math.ceil(width * ratio);
           canvas.height = Math.ceil(height * ratio);
-          Depth.fishLayers[this.layers.length].prepend(canvas);
+          Depth.fishLayers[this.layers.length].before(canvas);
           this.layers.push(canvas.getContext('2d'));
         }
       }
     }
     this.startedBake = false;
-    for (const ctx of this.layers) {
+    for (const [depth, ctx] of this.layers.entries()) {
       ctx.resetTransform();
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      // Shade the fish before compositing light onto their silhouettes.
+      ctx.filter = 'saturate(' + [.57, .78, .94][depth] + ') brightness(' + this.ambient + ')';
     }
   }
 

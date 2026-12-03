@@ -45,60 +45,43 @@ class GiantKelp extends Decoration {
 
   constructor() {
     super(8 + Math.random() * 84, 'cluster giant-kelp');
-    const count = 10 + Math.floor(Math.random() * 11);
-    const phase = Math.random() * 2.2;
-    const stars = Array.from({ length: count }, () => {
-      if (Math.random() >= .05) return null;
-      const period = 4 + 4 * Math.random();
-      return { period, delay: -Math.random() * period, threshold: Math.floor(Math.random() * 30) };
-    });
-
-    for (let i = 0; i < count; i++) {
-      const unit = document.createElement('span');
-      const sources = [];
-      for (const offset of [-1, 0, 1]) {
-        const star = stars[i + offset];
-        if (star) sources.push({ star, offset });
-      }
-      if (sources.length) GiantKelp.drawLitUnit(unit, sources);
-      else unit.textContent = '  |/)\n(\\|\n  |\\';
-      SeaweedCluster.applySway(unit, count - 1 - i, phase);
-      this.el.append(unit);
+    this.count = 10 + Math.floor(Math.random() * 11);
+    this.phase = Math.random() * 2 * Math.PI;
+    this.stars = [];
+    for (let level = this.count - 1; level >= 0; level--) {
+      if (Math.random() >= .05) continue;
+      const period = 4000 + 4000 * Math.random();
+      this.stars.push({
+        level, speed: 2 * Math.PI / period, phase: Math.random() * 2 * Math.PI,
+        threshold: Math.floor(Math.random() * 30),
+      });
     }
-    this.stars = this.el.querySelectorAll('.kelp-star');
+    this.el.style.height = (3 * this.count) + 'em';
+    this.offsets = new Float32Array(this.count);
   }
 
-  static drawLitUnit(unit, sources) {
-    const light = document.createElement('span');
-    light.className = 'kelp-lit-unit';
-    // Each neighbor uses the source star's clock and dusk/dawn threshold.
-    light.style.animation = sources.map(({ star, offset }) =>
-      'kelp-pulse-' + (offset + 1) + ' ' + star.period + 's ease-in-out ' + star.delay + 's infinite'
-    ).join(', ');
-    for (const { star, offset } of sources) {
-      light.style.setProperty('--light-' + (offset + 1),
-        'calc(var(--pulse-' + (offset + 1) + ') * clamp(0, var(--kelp-night, 30) - ' + star.threshold + ', 1))');
+  // The empty element is the shovel target. Placement and fish habitats use
+  // the same dimensions as the drawing, including before the plant is mounted.
+  box() {
+    if (!this.cachedBox || this.width !== innerWidth || this.height !== innerHeight) {
+      this.width = innerWidth;
+      this.height = innerHeight;
+      const em = Math.min(9, .015 * innerHeight);
+      const width = 3.7 * em, height = 3 * em * this.count;
+      const center = parseFloat(this.el.style.left) * innerWidth / 100;
+      this.cachedBox = { left: center - width / 2, right: center + width / 2, width,
+        top: innerHeight - height, bottom: innerHeight, height };
     }
-    const hasStar = sources.some(source => source.offset === 0);
-    const rows = ['  |/)', hasStar ? '(\\|*' : '(\\|', '  |\\'];
-    rows.forEach((row, y) => {
-      for (const [x, ch] of [...row].entries()) {
-        if (ch === ' ') { light.append(ch); continue; }
-        const glyph = document.createElement('span');
-        glyph.textContent = ch;
-        if (ch === '*') glyph.className = 'kelp-star';
-        else {
-          const reflections = sources.map(({ offset }) => {
-            const distance = Math.hypot((x - 3) * .6, y - 1 - offset * 3);
-            const strength = 1 / (1 + .22 * distance ** 2);
-            return 'var(--light-' + (offset + 1) + ') * ' + strength.toFixed(3);
-          });
-          glyph.style.setProperty('--exposure', 'max(' + reflections.join(', ') + ')');
-        }
-        light.append(glyph);
-      }
-      if (y < rows.length - 1) light.append('\n');
-    });
-    unit.append(light);
+    return this.cachedBox;
+  }
+
+  mount(parent) {
+    super.mount(parent);
+    KelpCanvas.add(this, parent);
+  }
+
+  unmount() {
+    KelpCanvas.remove(this);
+    super.unmount();
   }
 }

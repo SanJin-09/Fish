@@ -14,6 +14,7 @@ ASSETS = {
         'entities/fish-traits.js',
         'entities/fish-world.js',
         'entities/fish-canvas.js',
+        'entities/kelp-canvas.js',
         'entities/effects/bubble.js',
         'entities/effects/spark.js',
         'entities/organisms/blacktip.js',
