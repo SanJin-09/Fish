@@ -155,6 +155,23 @@ class FishCanvas {
     return { left: left - padding, right: right + padding };
   }
 
+  static hit(fish, x, y) {
+    const art = fish.art;
+    const [face, pitch, mirror] = fishPose(fish);
+    const angle = fish.drawPitch ?? pitch;
+    const dx = x - fish.screenX, dy = y - fish.screenY;
+    // Invert the same facing, mirror and rotation used by drawBody.
+    const localX = mirror * (face * Math.cos(angle) * dx + Math.sin(angle) * dy);
+    const localY = -face * Math.sin(angle) * dx + Math.cos(angle) * dy;
+    const rows = art.outlines?.[this.phaseIndex(fish, FishWorld.lastDraw)];
+    if (!rows) return Math.abs(localX) <= art.width / 2 && Math.abs(localY) <= art.height / 2;
+    const halfRow = art.h / (2 * art.sh);
+    for (let i = 0; i < rows.length; i += 3) {
+      if (Math.abs(localY - rows[i+2]) <= halfRow && localX >= rows[i] && localX <= rows[i+1]) return true;
+    }
+    return false;
+  }
+
   static draw(fish, now) {
     if (fish.el.style.visibility === 'hidden') return;
     const ctx = fish.pen, size = ctx.canvas.width, scale = this.pixelRatio;

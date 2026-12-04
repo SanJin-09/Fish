@@ -15,18 +15,27 @@ class AquariumCamera {
   }
 
   introduce(fish) {
-    if (this.seen.has(fish.speciesKey)) return;
+    if (this.observing || this.seen.has(fish.speciesKey)) return;
     this.seen.add(fish.speciesKey);
+    this.focus(fish, false);
+  }
+
+  focus(fish, observing = true) {
+    if (observing && this.observing && this.target === fish) return;
     if (this.target) this.target.inSpotlight = false;
     this.target = fish;
+    this.observing = observing;
     this.areaFraction = fish.traits.tags.includes('small-fish') ? .30 : .50;
-    fish.inSpotlight = true;
-    Depth.set(fish, Depth.range);
-    drawFishAt(fish, fish.x, fish.y);
+    if (!observing) {
+      fish.inSpotlight = true;
+      Depth.set(fish, Depth.range);
+      drawFishAt(fish, fish.x, fish.y);
+    }
     this.start = performance.now();
     this.from = { x: this.x, y: this.y, scale: this.scale };
     const body = fish.el.firstElementChild;
-    this.bodySize = { width: body.offsetWidth || 1, height: body.offsetHeight || 1 };
+    this.bodySize = { width: body.offsetWidth || fish.art?.width || 1,
+      height: body.offsetHeight || fish.art?.height || 1 };
     this.observer.disconnect();
     this.observer.observe(body);
     this.fishLayer.classList.add('focusing');
@@ -36,7 +45,7 @@ class AquariumCamera {
     const fish = this.target;
     if (!fish) return;
     const elapsed = Math.max(0, now - this.start);
-    const focusMs = 5000, returnMs = 500;
+    const focusMs = this.observing ? Infinity : 5000, returnMs = 500;
     if (elapsed >= focusMs + returnMs || !FishWorld.fish.has(fish)) {
       this.restore();
       return;
@@ -70,6 +79,7 @@ class AquariumCamera {
   restore() {
     if (this.target) this.target.inSpotlight = false;
     this.target = null;
+    this.observing = false;
     this.observer.disconnect();
     this.fishLayer.classList.remove('focusing');
     this.fishLayer.style.removeProperty('--fish-zoom');
@@ -83,6 +93,30 @@ class AquariumCamera {
 
   worldPoint(x, y) {
     return { x: (x - this.x) / this.scale, y: (y - this.y) / this.scale };
+  }
+
+  fishAt(clientX, clientY) {
+    const point = this.worldPoint(clientX, clientY);
+    const l2 = window.fishL2;
+    const owner = l2?.visibleFishId(clientX, clientY);
+    let front;
+    for (const fish of FishWorld.fish) {
+      if (fish.el.style.visibility === 'hidden' || (front && fish.along < front.along)) continue;
+      if (l2?.instances.has(fish)) {
+        if (fish.smallFishId === owner) front = fish;
+      } else if (fish.art) {
+        if (FishCanvas.hit(fish, point.x, point.y)) front = fish;
+      } else {
+        for (const body of fish.el.children) {
+          const rect = body.getBoundingClientRect();
+          if (clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom) {
+            front = fish;
+            break;
+          }
+        }
+      }
+    }
+    return front;
   }
 
   worldRect(rect) {
