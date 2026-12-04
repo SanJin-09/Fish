@@ -31,7 +31,7 @@ class SmallFish {
     fish.x += fish.pushX * (1 - decay) / 5;
     fish.y += fish.pushY * (1 - decay) / 5;
     if (fish.pushZ) {
-      const z = fish.z + fish.pushZ * (1 - decay) / 5;
+      const z = fish.z + fish.pushZ * (1 - decay) / 5 * Depth.unitsPerPixel;
       if (!fish.inSpotlight && !fish.blocked?.(fish.x, fish.y, undefined, z)) Depth.place(fish, z);
       fish.pushZ *= decay;
     }

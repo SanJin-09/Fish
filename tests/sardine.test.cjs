@@ -330,6 +330,6 @@ test('L2 sampling preserves the trajectory, decisions, school membership and RNG
     return [digest.digest('hex'),rngState()];
   }
   const baseline=replay(false);
-  assert.equal(baseline[0],'61e7c533ec6aa9e0a221c62c83ed6637cf16386d0c3d5f80f1bbd35113013d31');
+  assert.equal(baseline[0],'b846037722c8279008e249298582447f19ccd06dff8f1863c71e4061dcfe9ea8');
   assert.deepEqual(replay(true),baseline);
 });

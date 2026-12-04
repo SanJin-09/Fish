@@ -110,8 +110,8 @@ function send(method, params = {}, sessionId) {
       process.argv.includes('--legacy')+')');
     console.log(result);
     require('node:assert/strict').deepEqual(result,{
-      sha256:'12996b637d5abfba37dd367ea1c4f9ab28d046488a718f1d7c467de830f86419',
-      seed:889559213,calls:514,wraps:2,sites:2
+      sha256:'846e1bb1cd369d459a02ae5011113bc2ab1c7affd2aeb1342aa1a64a561fdbed',
+      seed:1001922407,calls:516,wraps:2,sites:2
     });
     return;
   }

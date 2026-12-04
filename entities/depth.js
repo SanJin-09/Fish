@@ -1,6 +1,12 @@
 class Depth {
   static range = 180;
   static travelSpeed = 35;
+  // The far and near edges of the swim volume span one viewport height.
+  // Convert motion expressed in CSS pixels to normalized simulation depth.
+  static get unitsPerPixel() {
+    return Math.min(1, Depth.range / Math.max(1, globalThis.innerHeight ?? window.innerHeight));
+  }
+
   static zOf(entity) { return entity.z ?? Depth.range / 2; }
 
   // Vertical ASCII silhouettes face the camera around world Y. At overlapping
@@ -45,7 +51,7 @@ class Depth {
     if (!dt || fish.inSpotlight) return;
     const schoolZ = fish.group?.size > 1 ? fish.schoolZ : undefined;
     const goal = destination?.z ?? schoolZ ?? fish.goalZ ?? fish.z;
-    const step = Math.min(Depth.travelSpeed, Math.max(8, fish.speed || 0)) * dt;
+    const step = Math.min(Depth.travelSpeed, Math.max(8, fish.speed || 0)) * dt * Depth.unitsPerPixel;
     const avoidance = fish.avoidZ || 0;
     const toward = Math.max(-step, Math.min(step, goal - fish.z));
     const next = fish.z + toward * (1 - Math.abs(avoidance)) + step * avoidance;

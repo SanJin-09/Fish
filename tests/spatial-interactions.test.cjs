@@ -4,12 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function aquarium() {
+function aquarium(height = 600) {
   const files = ['depth', 'tank-view', 'fish-traits', 'fish-world', 'organisms/small-fish',
     'organisms/blacktip', 'organisms/mahi-mahi', 'organisms/grouper', 'organisms/porcupinefish'];
   const source = files.map(file => fs.readFileSync(path.join(__dirname, '../entities', file + '.js'), 'utf8')).join('\n');
-  return vm.runInNewContext(source + '\n({ Depth, FishWorld, SmallFish, Blacktip, MahiMahi, Grouper, Porcupinefish })', {
-    innerWidth: 800, innerHeight: 600, document: { hidden: true, addEventListener() {} },
+  return vm.runInNewContext(source + '\n({ TankView, Depth, FishWorld, SmallFish, Blacktip, MahiMahi, Grouper, Porcupinefish })', {
+    innerWidth: 800, innerHeight: height, document: { hidden: true, addEventListener() {} },
     performance: { now: () => 1000 },
   });
 }
@@ -22,17 +22,31 @@ test('habitat surface distance uses the nearest point of its volume on the perio
   assert.equal(Depth.boxDistance({ x: 7, y: 396, z: 106 }, plant, box), 13);
 });
 
+test('projected depth travel on flat ground has the same speed across viewport heights', () => {
+  for (const height of [360, 720, 1080]) {
+    const { Depth, TankView } = aquarium(height);
+    TankView.reliefScale = 0;
+    const view = TankView.forSize(), fish = { x: 400, y: height / 2, z: 90, speed: 35 };
+    for (const sign of [1, -1]) {
+      const before = view.point(fish.x, fish.y, fish.z);
+      Depth.advance(fish, 1 / 15, { z: fish.z + sign * 20 });
+      const after = view.point(fish.x, fish.y, fish.z);
+      assert(Math.abs(after.y - before.y - sign * fish.speed / 15) < 1e-8);
+    }
+  }
+});
+
 test('depth travel respects speed, habitat obstruction, tank limits and the introductory camera lock', () => {
   const { Depth } = aquarium(), f = { el: { dataset: {} }, speed: 100 };
   Depth.set(f, 90);
   const target = { z: 150 };
   Depth.advance(f, .2, target);
-  assert.equal(f.z, 97);
-  f.blocked = (x, y, footprint, z) => z > 100;
+  assert.equal(f.z, 92.1);
+  f.blocked = (x, y, footprint, z) => z > 93;
   Depth.advance(f, .2, target);
-  assert.equal(f.z, 97);
+  assert.equal(f.z, 92.1);
   f.inSpotlight = true; Depth.advance(f, 1, { z: 10 });
-  assert.equal(f.z, 97);
+  assert.equal(f.z, 92.1);
   Depth.place(f, 1000); assert.equal(f.z, Depth.range);
   Depth.place(f, -1); assert.equal(f.z, 0);
 });

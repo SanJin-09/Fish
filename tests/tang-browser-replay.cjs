@@ -16,6 +16,8 @@ module.exports = async function replayTangSchool(legacy) {
     return (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   };
   performance.now=()=>now;
+  // The next reef update was scheduled on the browser's clock before this replay.
+  seabed.due=0;
   decorationBed.plantKelp({x:-4,z:0});
   decorationBed.plantKelp({x:6,z:3});
   const sites=decorationBed.habitats;

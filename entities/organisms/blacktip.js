@@ -140,7 +140,12 @@ class Blacktip {
     this.target = { members, startled: new Set(), centerSide: 1, heading,
       planar: distance ? Math.hypot(dx, dy) / distance : 1,
       vertical: distance ? dz / distance : 0, remaining: distance + 12 * U };
-    this.charge = 1 + this.target.remaining / (3.6 * FishTraits.sardine.cruise);
+    this.charge = 1 + this.target.remaining * this.chargeStretch(this.target) / (3.6 * FishTraits.sardine.cruise);
+  }
+
+  chargeStretch(run) {
+    // Scale distance along the whole charge ray, preserving its aim in simulation space.
+    return Math.hypot(run.planar, run.vertical / Depth.unitsPerPixel);
   }
 
   scatterAhead() {
@@ -240,7 +245,8 @@ class Blacktip {
     const x = this.x, y = this.y;
     SmallFish.applyPush(this, dt);
     const run = this.inSpotlight ? null : this.target;
-    const travel = dt * this.speed * (run?.planar ?? 1);
+    const stride = dt * this.speed / (run ? this.chargeStretch(run) : 1);
+    const travel = stride * (run?.planar ?? 1);
     const nx = this.x + travel * Math.cos(this.heading);
     const ny = this.y + travel * Math.sin(this.heading);
     if (!run) {
@@ -248,13 +254,13 @@ class Blacktip {
         ? (this.excursion.chasing ? this.excursion.rival : this.excursion) : this.reef;
       Depth.advance(this, dt, destination);
     }
-    const nz = this.z + dt * this.speed * (run?.vertical ?? 0);
+    const nz = this.z + stride * (run?.vertical ?? 0);
     this.x = x; this.y = y;
     if (!this.blocked(nx, ny, undefined, nz)) {
       if (run) Depth.place(this, nz);
       if (this.target) {
         this.scatterAhead();
-        this.target.remaining -= this.speed * dt;
+        this.target.remaining -= stride;
       }
       this.repelAhead?.(dt);
       this.x = nx;

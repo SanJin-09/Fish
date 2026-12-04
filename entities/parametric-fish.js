@@ -337,10 +337,10 @@ class FishVisualPose {
     this.angularVelocity = { yaw: 0, pitch: 0, roll: 0 };
   }
   update(f, view, dt) {
-    // Scheduled fish interpolate drawX/Y between AI ticks, as does their camera target.
+    // Scheduled fish interpolate all three coordinates between AI ticks, as does their camera target.
     const drawX = f.fromX === undefined ? f.x : f.drawX;
     const drawY = f.fromY === undefined ? f.y : f.drawY;
-    const {x,y,z} = view.swimWorld(drawX,drawY,f.z);
+    const {x,y,z} = view.swimWorld(drawX,drawY,f.fromX === undefined ? f.z : f.drawZ);
     const continuous = this.previousView === view && Math.abs(drawX-this.previousSwimX) < view.w/2;
     const rightSpeed=(f.vx ?? Math.cos(f.direction)*f.speed)/view.scale;
     let vx = continuous
@@ -355,7 +355,6 @@ class FishVisualPose {
     this.previousY = y;
     this.previousZ = z;
     this.previousView = view;
-    // Scheduled depth steps and interpolated XY arrive at different cadences.
     // Filter measured world velocity before deriving angles, including on turns.
     if (continuous && this.velocityResponse) {
       const a = 1 - Math.exp(-this.velocityResponse * dt);

@@ -15,7 +15,7 @@ class SceneBatch {
       entity.el.style.display = shared ? 'none' : '';
       if (!shared) {
         Depth.place(entity, entity.z);
-        drawFishAt(entity, entity.drawX ?? entity.x, entity.drawY ?? entity.y);
+        drawFishAt(entity, entity.drawX ?? entity.x, entity.drawY ?? entity.y, entity.drawZ);
       }
     }
   }

@@ -121,7 +121,7 @@ class FishWorld {
       for (const fish of FishWorld.fish) {
         if (fish.constructor.usesSeparationGrid) continue;
         if (now >= fish.nextTick) {
-          const x = fish.x, y = fish.y;
+          const x = fish.x, y = fish.y, z = Depth.zOf(fish);
           fish.crossing = null;
           fish.fromPitch = fishPose(fish)[1];
           fish.fromPhase = fish.tailPhase ?? fish.finPhase;
@@ -135,6 +135,7 @@ class FishWorld {
             fish.travelX = 0;
           }
           fish.fromY = y;
+          fish.fromZ = z;
           const missed = Math.floor((now - fish.nextTick) / FishWorld.interval);
           fish.nextTick += (missed + 1) * FishWorld.interval;
         }
@@ -143,7 +144,8 @@ class FishWorld {
           drawFishPose(fish, fish.fromPitch, fish.fromPhase, progress);
           let x = fish.fromX + fish.travelX * progress;
           if (fish.crossing) x = fish.crossing.start + wrapX(x - fish.crossing.start, fish.crossing.length);
-          drawFishAt(fish, x, fish.fromY + (fish.y - fish.fromY) * progress);
+          drawFishAt(fish, x, fish.fromY + (fish.y - fish.fromY) * progress,
+            fish.fromZ + (Depth.zOf(fish) - fish.fromZ) * progress);
         }
       }
       if (now - FishWorld.lastSchoolMerge >= FishWorld.schoolMergeInterval) {

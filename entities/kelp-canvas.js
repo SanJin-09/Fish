@@ -182,7 +182,7 @@ class ReefKelp {
     for(const f of fish) {
       let gain=0;
       if(lights.length) {
-        const {x,y,z}=view.swimWorld(f.drawX??f.x,f.drawY??f.y,Depth.zOf(f));
+        const {x,y,z}=view.swimWorld(f.drawX??f.x,f.drawY??f.y,f.drawZ??Depth.zOf(f));
         for(const light of lights) {
           const d2=(x-light.x)**2+(y-light.y)**2+(z-light.z)**2;
           if(d2<4) gain=Math.max(gain,light.gain*(1-d2/4));

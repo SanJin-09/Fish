@@ -64,10 +64,10 @@ test('clownfish L2 retains seeded movements, rest, groups, habitats and RNG prog
     return [digest.digest('hex'),rngState()];
   }
   const mixed = replay(false,true);
-  assert.deepEqual(mixed,['1f4e5acaf493b2303d09a7d391ebc129fba8a9575ff96a259ae4f0276ba93a66',2331458210]);
+  assert.deepEqual(mixed,['d60858b65307e24646ad48514157b6c3fbe3a81eeef5ae36411a4c83a6657ecf',1146373170]);
   assert.deepEqual(replay(true,true),mixed);
   const baseline=replay(false);
-  assert.deepEqual(baseline,['860bf81b87fe6e83c43aa8d8de5650081d956a13fea38d1d3f7b6e990f8a90af',365670945]);
+  assert.deepEqual(baseline,['a81b09ebb6790dce4014cc0cd3a0c6f13118248e17d74593296ed2e002d75453',2888901376]);
   assert.deepEqual(replay(true),baseline);
 });
 

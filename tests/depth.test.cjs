@@ -9,7 +9,7 @@ function entityClass(name, file, math = Math) {
   const deps = file === 'depth.js' ? '' :
     fs.readFileSync(path.join(__dirname, '../entities/depth.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-traits.js'), 'utf8');
-  return vm.runInNewContext(deps + '\n' + source + '\n' + name, { Math: math, innerWidth: 800 });
+  return vm.runInNewContext(deps + '\n' + source + '\n' + name, { Math: math, innerWidth: 800, innerHeight: 600 });
 }
 
 test('a continuous turn rolls once, at 20%, and always selects a different depth on success', () => {
@@ -27,7 +27,7 @@ test('a continuous turn rolls once, at 20%, and always selects a different depth
   assert.equal(fish.goalZ, Depth.range * .199);
   assert.equal(fish.z, 90);
   fish.speed = 35;
-  for (let i = 0; i < 120; i++) Depth.advance(fish, 1/60);
+  for (let i = 0; i < 360; i++) Depth.advance(fish, 1/60);
   assert.equal(fish.z, fish.goalZ);
 });
 

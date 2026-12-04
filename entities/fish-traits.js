@@ -71,10 +71,11 @@ function drawFishPose(fish, previousPitch, previousPhase, progress = 1) {
   if (fish.finPhase !== undefined) fish.body.style.setProperty('--fin-swing', Math.sin(fish.drawPhase));
 }
 
-function drawFishAt(fish, x, y) {
+function drawFishAt(fish, x, y, z = Depth.zOf(fish)) {
   fish.drawX = x;
   fish.drawY = y;
-  const point = TankView.forSize().point(x, y, Depth.zOf(fish));
+  fish.drawZ = z;
+  const point = TankView.forSize().point(x, y, z);
   fish.screenX = point.x;
   fish.screenY = point.y;
   Depth.sortAt(fish, point.along);

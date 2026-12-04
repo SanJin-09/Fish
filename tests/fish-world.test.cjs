@@ -63,6 +63,22 @@ test('periodic spatial queries match a scan after moving, resizing and removing 
   assert.equal(world.cells.size, 0);
 });
 
+test('render frames interpolate depth between behaviour ticks', () => {
+  const { add, frame, world } = scene();
+  const fish = add(0, 200, 120);
+  fish.step = function(time) { this.last = time; this.z += 2; };
+  frame(20);
+  const firstY = fish.screenY;
+  assert.equal(fish.drawZ, 0);
+  frame(20 + world.interval / 2);
+  assert.equal(fish.z, 2);
+  assert(Math.abs(fish.drawZ - 1) < 1e-9);
+  const middleY = fish.screenY;
+  frame(20 + world.interval);
+  assert.equal(fish.drawZ, 2);
+  assert(firstY < middleY && middleY < fish.screenY);
+});
+
 test('one clock spreads 300 AI updates across four frames and idles on hide or reset', () => {
   const { world, add, frames, frame, document } = scene();
   const fish = Array.from({ length: 300 }, (_, id) => add(id, id + 1, 50));
