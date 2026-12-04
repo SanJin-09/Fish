@@ -42,7 +42,7 @@ function scene(width = 1280, height = 720, seed = 42) {
     for (const fish of Sardine.school) FishWorld.index(fish);
     FishTraits.mergeSchools(width);
   };
-  return { Sardine, add, mergeSchools, window: context.window };
+  return { Sardine, add, mergeSchools, context, rngState: () => seed, window: context.window };
 }
 
 test('grid includes all neighbors in range, including cell boundaries', () => {
@@ -180,11 +180,11 @@ test('each connected school has one leader, including schools crossing the windo
   assert.deepEqual(fish.map(f => f.isSchoolLeader(2000)), [true, false, false, false, true, false]);
 });
 
-test('sardines cap each school at forty and aim for the nearest member on admission', () => {
+test('sardines cap each school at fifty and aim for the nearest member on admission', () => {
   const { Sardine, add } = scene(2000, 900);
-  const fish = Array.from({ length: 82 }, (_, i) => add(500 + i, 400));
+  const fish = Array.from({ length: 102 }, (_, i) => add(500 + i, 400));
   Sardine.buildGrid(Sardine.school);
-  assert.deepEqual([...new Set(fish.map(f => f.group))].map(group => group.size), [40, 40, 2]);
+  assert.deepEqual([...new Set(fish.map(f => f.group))].map(group => group.size), [50, 50, 2]);
   const closest = fish.at(-1);
   closest.z = 92;
   closest.sample();
@@ -217,12 +217,12 @@ test('sardine accelerates from rest to cruise in four simulation steps', () => {
   assert(Math.abs(fish.speed - fish.cruise) < 1e-8);
 });
 
-test('schools meet by leader distance across the seam, up to exactly forty members', () => {
+test('schools meet by leader distance across the seam, up to exactly fifty members', () => {
   const winners = new Set();
   for (let seed = 1; seed <= 24; seed++) {
     const { Sardine, add, mergeSchools } = scene(2000, 900, seed);
-    const left = Array.from({ length: 20 }, (_, i) => add(1960 + i, 400));
-    const right = Array.from({ length: 20 }, (_, i) => add(300 + i, 400));
+    const left = Array.from({ length: 2 }, (_, i) => add(1960 + i, 400));
+    const right = Array.from({ length: 48 }, (_, i) => add(300 + i, 400));
     const tick = () => {
       for (const f of Sardine.school) f.sample();
       Sardine.buildGrid(Sardine.school, 2000);
@@ -238,7 +238,7 @@ test('schools meet by leader distance across the seam, up to exactly forty membe
     for (const f of right) f.x = (f.x + 1999) % 2000;
     tick();
     assert.equal(a.group, b.group);
-    assert.equal(a.group.size, 40);
+    assert.equal(a.group.size, 50);
     const leader = a.schoolLeader(2000);
     assert([a, b].includes(leader));
     winners.add(leader === a ? 'left' : 'right');
@@ -249,14 +249,50 @@ test('schools meet by leader distance across the seam, up to exactly forty membe
   assert.equal(winners.size, 2);
 });
 
-test('nearby leaders keep separate schools when merging would exceed forty', () => {
+test('nearby leaders keep separate schools when merging would exceed fifty', () => {
   const { Sardine, add, mergeSchools } = scene(2000, 900);
-  const left = Array.from({ length: 21 }, (_, i) => add(400 + i, 400));
-  const right = Array.from({ length: 20 }, (_, i) => add(1000 + i, 400));
+  const left = Array.from({ length: 26 }, (_, i) => add(400 + i, 400));
+  const right = Array.from({ length: 25 }, (_, i) => add(1000 + i, 400));
   Sardine.buildGrid(Sardine.school);
   for (const f of right) { f.x -= 550; f.sample(); }
   Sardine.buildGrid(Sardine.school);
   mergeSchools();
   assert.notEqual(left[0].group, right[0].group);
-  assert.deepEqual([left[0].group.size, right[0].group.size], [21, 20]);
+  assert.deepEqual([left[0].group.size, right[0].group.size], [26, 25]);
 });
+
+
+for (const setup of ['single file across seam', 'two merging schools']) {
+  test('fifty sardines settle into a school with breadth and depth from ' + setup, () => {
+    const width = 2000;
+    const { Sardine, add, mergeSchools } = scene(width, 900);
+    const fish = Sardine.school;
+    if (setup === 'single file across seam') {
+      for (let i = 0; i < 50; i++) add((1550 + i * 18) % width, 450);
+      Sardine.buildGrid(fish);
+    } else {
+      for (const start of [170, 970]) {
+        for (let i = 0; i < 25; i++) add(start + i % 5 * 22, 430 + Math.floor(i / 5) * 12);
+      }
+      Sardine.buildGrid(fish);
+      assert.deepEqual([fish[0].group.size, fish[25].group.size], [25, 25]);
+      for (const f of fish.slice(25)) { f.x -= 750; f.sample(); }
+      mergeSchools();
+    }
+    assert.equal(fish[0].group.size, 50);
+    const span = values => Math.max(...values) - Math.min(...values);
+    for (let tick = 1; tick <= 1800; tick++) {
+      Sardine.step(tick * 1000 / 60);
+      assert.equal(fish[0].group.size, 50);
+      if (tick < 1200 || tick % 300) continue;
+      // Use the shortest occupied screen interval, including a school straddling the seam.
+      const xs = fish.map(f => (f.screenX % width + width) % width).sort((a,b) => a-b);
+      const gap = Math.max(width + xs[0] - xs.at(-1), ...xs.slice(1).map((x,i) => x - xs[i]));
+      const schoolWidth = width - gap, schoolHeight = span(fish.map(f => f.screenY));
+      assert(schoolWidth < 700 && schoolWidth / schoolHeight < 3);
+      assert(span(fish.map(f => f.z)) > 20);
+      const nearest = fish.map(f => Math.min(...fish.filter(o => o !== f).map(o => f.distanceTo(o, width))));
+      assert(nearest.sort((a,b) => a-b)[25] >= fish[0].bodyLength);
+    }
+  });
+}

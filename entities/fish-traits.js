@@ -207,8 +207,10 @@ class FishTraits {
       sx += cohX / weight / see * FishTraits.schooling.cohesionWeight * social;
       sy += cohY / weight / see * FishTraits.schooling.cohesionWeight * social;
     }
-    return { x: sx, y: sy, count: nearby.length, pressure, ahead,
+    const steering = { x: sx, y: sy, count: nearby.length, pressure, ahead,
       speed: weight > 0 ? speed / weight : fish.cruise ?? fish.traits.cruise ?? fish.constructor.cruise };
+    fish.adjustSchoolFormation?.(steering, nearby, width);
+    return steering;
   }
   static mediumFish = { tags: ['medium-fish'], clickImpulse: .5, clearance: 7 * U, otherMediumClearance: 5 * U };
   static largeFish = { tags: ['large-fish', 'solitary'], clickImpulse: .2, immuneToPuffer: true, clearance: 20 * U };
@@ -216,7 +218,7 @@ class FishTraits {
   static reefSeeking = { sight: 300, migrationChance: 0.05 };
 
   static sardine = {
-    tags: ['small-fish', 'schooling'], groupLimit: 40,
+    tags: ['small-fish', 'schooling'], groupLimit: 50,
     cruise: 9.52 * U, acceleration: 142.8 * U, braking: 27.2 * U,
   };
   static clownfish = {

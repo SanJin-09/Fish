@@ -16,11 +16,16 @@ class Sardine {
   static settings = {
     turnRate: 2.4,        // Radians per second.
     maxPitch: 35 * Math.PI / 180,
+    cruiseAspect: 2,
+    formationSpeedRatio: .10,
   };
 
   constructor(parent) {
     this.smallFishId = SmallFish.nextId++;
     this.id = Sardine.nextId++;
+    const angle = this.id * 2.39996323; // Golden angle breaks symmetric spacing ties without RNG.
+    this.openSide = Math.cos(angle);
+    this.openDepth = Math.sin(angle);
     this.fleeTime = 0;
     this.regroupTime = 0;
     this.group = new Set([this]);
@@ -125,7 +130,12 @@ class Sardine {
       if (!Sardine.grid.has(key)) Sardine.grid.set(key, []);
       Sardine.grid.get(key).push(fish);
     }
-    if (updateGroups) Sardine.updateGroups(school, width);
+    if (updateGroups) {
+      Sardine.updateGroups(school, width);
+      for (const group of new Set(school.map(fish => fish.group))) {
+        group.formation = group.size >= 3 ? Sardine.measureFormation(group, width) : null;
+      }
+    }
   }
 
   *neighbors() {
@@ -197,9 +207,9 @@ class Sardine {
     return FishTraits.schoolLeader(this.group, width);
   }
 
-  selectSchoolLeader(width) {
-    const members = [...this.group].sort((a, b) => a.seenX - b.seenX);
-    // Unwrap the school at its widest empty gap before projecting positions.
+  static schoolFrame(group, width) {
+    const members = [...group].sort((a, b) => a.seenX - b.seenX);
+    // Cut the periodic axis at the widest empty gap for both leadership and shape.
     let start = members[0].seenX;
     let gap = start + width - members.at(-1).seenX;
     let vx = 0, vy = 0;
@@ -212,6 +222,11 @@ class Sardine {
         start = fish.seenX;
       }
     }
+    return { members, start, vx, vy };
+  }
+
+  selectSchoolLeader(width) {
+    const { members, start, vx, vy } = Sardine.schoolFrame(this.group, width);
     if (Math.hypot(vx, vy) < 1e-6) return null;
     let leader, front = -Infinity;
     for (const fish of members) {
@@ -226,6 +241,81 @@ class Sardine {
 
   flock(others, width = window.innerWidth) {
     return FishTraits.flock(this, others, width);
+  }
+
+  static measureFormation(group, width) {
+    const { members, start, vx, vy } = Sardine.schoolFrame(group, width);
+    const magnitude = Math.hypot(vx, vy);
+    if (magnitude < 1e-6) return null;
+    const fx = vx / magnitude, fy = vy / magnitude, count = members.length;
+    let cx = 0, cy = 0, cz = 0, speed = 0;
+    for (const fish of members) {
+      cx += wrapX(fish.seenX - start, width);
+      cy += fish.seenY;
+      cz += fish.seenZ;
+      speed += fish.seenSpeed;
+    }
+    cx = wrapX(start + cx / count, width);
+    cy /= count;
+    cz /= count;
+    let length2 = 0, breadth2 = 0;
+    for (const fish of members) {
+      const dx = wrappedDelta(fish.seenX - cx, width), dy = fish.seenY - cy;
+      length2 += (dx * fx + dy * fy) ** 2;
+      breadth2 += (dy * fx - dx * fy) ** 2;
+    }
+    const length = Math.sqrt(length2 / count);
+    const breadth = Math.max(members[0].bodyLength * .65, Math.sqrt(breadth2 / count));
+    const stretch = Math.min(1, Math.max(0, length / breadth - Sardine.settings.cruiseAspect));
+    const coherence = Math.min(1, magnitude / speed);
+    const radius = members[0].schooling.separation * Math.cbrt(count) * .65;
+    return { cx, cy, cz, fx, fy, length, radius, coherence, stretch: stretch * coherence };
+  }
+
+  adjustSchoolFormation(steering, neighbors, width) {
+    const frame = this.group.formation;
+    if (!frame || !neighbors.length || this.fleeTime > 0 || this.group.threat || this.spacingSuspended) return;
+    const { cx, cy, cz, fx, fy, length, stretch } = frame;
+    const dxCenter = wrappedDelta(this.seenX - cx, width), dyCenter = this.seenY - cy;
+    const along = dxCenter * fx + dyCenter * fy;
+    const limit = value => Math.max(-1, Math.min(1, value));
+    steering.pace = -limit(along / Math.max(this.bodyLength, length)) * stretch * Sardine.settings.formationSpeedRatio;
+    // During a merge each half may see only its former neighbors. Ease the
+    // outer flanks inward while leaving the interior free to rearrange.
+    const flank = dyCenter * fx - dxCenter * fy;
+    const { radius, coherence } = frame;
+    const inward = Math.sign(flank) * Math.max(0, Math.min(1, Math.abs(flank) / radius - .8));
+    steering.x += fy * inward;
+    steering.y -= fx * inward;
+    const headingAgreement = this.seenVX * fx + this.seenVY * fy;
+    const regroup = coherence * Math.max(0, 1 - headingAgreement) * Math.min(1, Math.hypot(along, flank) / radius);
+    steering.x += fx * regroup * 2;
+    steering.y += fy * regroup * 2;
+
+    // Sample open water to either side of the fish and in depth. A stable
+    // individual bias breaks ties when a perfectly straight file has no free-side cue.
+    const reach = 2.5 * this.bodyLength;
+    let side = 0, depth = 0, blocked = 0;
+    for (const { other, dx, dy, dist } of neighbors) {
+      const proximity = Math.max(0, 1 - dist / reach);
+      if (!proximity) continue;
+      const forward = dx * this.seenVX + dy * this.seenVY;
+      const lateral = dy * this.seenVX - dx * this.seenVY;
+      side -= proximity * limit(lateral / this.bodyLength);
+      depth += proximity * limit((this.seenZ - other.seenZ) / this.bodyLength);
+      if (forward > 0) blocked = Math.max(blocked, proximity);
+    }
+    const turn = stretch * blocked * limit(side + .55 * this.openSide);
+    steering.x -= this.seenVY * turn;
+    steering.y += this.seenVX * turn;
+    if (this.schoolZ !== undefined) {
+      // Retain depth inside the neighborhood band. Its group reference keeps
+      // a chain of overlapping local neighborhoods from drifting apart.
+      const band = .45 * this.bodyLength;
+      const center = .4 * this.schoolZ + .6 * cz;
+      const held = center + band * limit((this.seenZ - center) / band);
+      this.schoolZ = held + .18 * this.bodyLength * limit(depth + blocked * .65 * this.openDepth);
+    }
   }
 
   wallForce(box) {
@@ -296,10 +386,11 @@ class Sardine {
     const fleeing = this.fleeTime > 0;
     if (!this.senses || this.id % 4 === Sardine.phase) {
       this.spacingSuspended = FishTraits.spacingTrapped(this, box.width, box.minY, box.maxY);
+      const escape = SmallFish.schoolEscape(this, box.width, now, box.minY, box.maxY);
       this.senses = {
         flock: this.flock(others, box.width),
         spacing: SmallFish.separation(this, box.width),
-        escape: SmallFish.schoolEscape(this, box.width, now, box.minY, box.maxY),
+        escape,
       };
     }
     const { flock, spacing, escape } = this.senses;
@@ -327,7 +418,7 @@ class Sardine {
     const matched = Math.max(this.cruise * 0.75, Math.min(this.cruise * 1.15,
       this.cruise * 0.65 + flock.speed * 0.35));
     this.targetSpeed = fleeing || this.spacingSuspended ? 1.8 * this.cruise : this.state === 'pause' ? this.cruise * FishTraits.pauseSpeedRatio
-      : (this.sprintLeft > 0 ? this.sprintSpeed : matched)
+      : (this.sprintLeft > 0 ? this.sprintSpeed : matched * (1 + (escape ? 0 : flock.pace ?? 0) * socialWeight))
         * (1 - flock.ahead * 0.65) * (1 - wall.urgency * 0.35);
     this.approach(dt);
     if (this.state === 'pause' && this.speed <= this.targetSpeed && !this.pauseUntil) {
