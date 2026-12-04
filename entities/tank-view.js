@@ -5,7 +5,7 @@ class TankView {
   static yaw = 30;
   static width = 20;
   static depth = 10;
-  static waterHeight = 4.5;
+  static waterHeight = 10;
 
   static forSize(w = globalThis.innerWidth ?? window.innerWidth, h = globalThis.innerHeight ?? window.innerHeight) {
     const last = TankView.last;

@@ -142,8 +142,8 @@ function send(method, params = {}, sessionId) {
     const result=await ev('('+require('./ocean-browser-replay.cjs').toString()+')('+process.argv.includes('--legacy')+')');
     console.log(JSON.stringify(result));
     require('node:assert/strict').deepEqual(result,{
-      sha256:'4a0cd11ff0e19923f9d9ccd459fd193537b5f78d3cf28b2a333081a348c71159',rng:2631249315,calls:624,
-      events:{wraps:10,chases:1,returns:1,frightened:1,bursts:3,pauses:2,reefChanges:3,pushedPrey:219}
+      sha256:'0c53659876e6d205ab493883862ff3be2bf8e1811652acaf5cae558e462873ee',rng:981374874,calls:597,
+      events:{wraps:9,chases:1,returns:1,frightened:1,bursts:2,pauses:6,reefChanges:2,pushedPrey:54}
     });
     return;
   }
@@ -153,11 +153,11 @@ function send(method, params = {}, sessionId) {
       process.argv.includes('--legacy')+','+trio+')');
     console.log(result);
     require('node:assert/strict').deepEqual(result,trio ? {
-      sha256:'17af4875040da83ba8eaa144f3f3f339389eda701007e4cf82de046cf35d9116',
-      seed:1852233158,calls:449,wraps:2,sites:2
+      sha256:'ce8f6e42fa17fdcda58265e3cdf393bae43604492799ba5e036fb21091bbc549',
+      seed:3254970188,calls:439,wraps:2,sites:2
     } : {
-      sha256:'846e1bb1cd369d459a02ae5011113bc2ab1c7affd2aeb1342aa1a64a561fdbed',
-      seed:1001922407,calls:516,wraps:2,sites:2
+      sha256:'944c2f187673282be0b16ccbe646e54b981f6225d2a6c9323c060aef6906189a',
+      seed:988235472,calls:523,wraps:2,sites:2
     });
     return;
   }
