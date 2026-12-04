@@ -151,6 +151,41 @@ class FishAsciiRenderer {
     }
     return out;
   }
+  groundLift(field,mesh,xyz,p,length) {
+    const v=this.view;
+    // Small world-space separation, independent of zoom, DPR or pixel size.
+    const margin=.015;
+    let bottom=Infinity;
+    for(let k=0;k<3*mesh.vertices.length;k+=3)
+      bottom=Math.min(bottom,p.y-length*(xyz[k+1]*v.cosP+xyz[k+2]*v.sinP));
+    if(bottom>=field.groundMax+margin) return 0;
+
+    // Extend the footprint a short way up the approaching slope. Always
+    // include the current footprint, even on a sudden turn or at rest.
+    const vx=p.velocity.x, vz=p.velocity.z;
+    const ahead=Math.min(.12,.2*length/(Math.hypot(vx,vz)||1));
+    const dx=vx*ahead, dz=vz*ahead;
+    let lift=0;
+    for(const indices of mesh.groundPatches()) {
+      let low=Infinity, left=Infinity, right=-Infinity, far=Infinity, near=-Infinity;
+      for(const i of indices) {
+        const k=3*i, lateral=xyz[k]*length, down=xyz[k+1]*length, depth=xyz[k+2]*length;
+        const along=down*v.sinP-depth*v.cosP;
+        const x=p.x+lateral*v.cosY+along*v.sinY, z=p.z-lateral*v.sinY+along*v.cosY;
+        low=Math.min(low,p.y-down*v.cosP-depth*v.sinP);
+        left=Math.min(left,x); right=Math.max(right,x);
+        far=Math.min(far,z); near=Math.max(near,z);
+      }
+      if (low+lift>=field.groundMax+margin) continue;
+      const bed=field.groundCeiling(left+Math.min(0,dx),right+Math.max(0,dx),
+        far+Math.min(0,dz),near+Math.max(0,dz));
+      lift=Math.max(lift,bed+margin-low);
+    }
+    return lift;
+  }
+  screenLift(fish) {
+    return this.instances.get(fish)?.liftPixels ?? 0;
+  }
   lighting(s) {
     const v = this.view;
     const near = ((v.cy - v.h) * v.cosP) / (v.scale * v.sinP),
@@ -780,7 +815,17 @@ class FishAsciiRenderer {
       const mesh = models[s.lod],
         xyz = this.transform(mesh, p, s.lod, s),
         length = scale / (v.scale * cam.scale);
-      const py=baseY;
+      // A pinned lab pose is an explicit world coordinate (also used to probe
+      // depth). Free-swimming fish keep their simulated position and velocity.
+      if (ctl.fixed) s.lift=0;
+      else {
+        const required=this.groundLift(reef.field,mesh,xyz,p,length);
+        const elapsed=ctl.paused ? ctl.step || 0 : dt;
+        s.lift=Math.max(required,(s.lift || 0)*Math.exp(-8*elapsed));
+      }
+      s.worldY=p.y+s.lift;
+      s.liftPixels=s.lift*v.cosP*v.scale;
+      const py=baseY-s.liftPixels*cam.scale;
       if (py+scale<0 || py-scale>v.h) {
         s.canvas.hidden=true;
         continue;
@@ -797,7 +842,7 @@ class FishAsciiRenderer {
       }
       stats.deform += performance.now() - start;
       start = performance.now();
-      s.depth = -centre.along * v.cosP - p.y * v.sinP;
+      s.depth = -centre.along * v.cosP - s.worldY * v.sinP;
       if (s.lod >= 3 && !ctl.inspect) this.stamp(s, xyz, mesh, px, py, scale, length, reef, group?.pixels);
       else this.raster(s, xyz, mesh, px, py, scale, length, s.depth, reef, false, group?.pixels);
       stats.raster += performance.now() - start;

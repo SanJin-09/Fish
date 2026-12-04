@@ -403,7 +403,20 @@ class ParametricFish {
   }
   // Partition complete faces, including fins and spines. After deformation
   // each patch's box encloses its triangle interiors as well as its vertices.
-
+  groundPatches() {
+    if (this.patches) return this.patches;
+    const bins=new Map();
+    for (const [a,b,c] of this.faces) {
+      const p=this.vertices[a], q=this.vertices[b], r=this.vertices[c];
+      const along=Math.floor((p[0]+q[0]+r[0])*4);
+      const side=Math.sign(Math.trunc((p[2]+q[2]+r[2])/.18));
+      const key=along*3+side;
+      if (!bins.has(key)) bins.set(key,new Set());
+      const indices=bins.get(key);
+      indices.add(a); indices.add(b); indices.add(c);
+    }
+    return this.patches=Array.from(bins.values(),indices=>Uint32Array.from(indices));
+  }
   // Spatial coefficients of the travelling wave and its derivative. Per-frame
   // animation needs only sin/cos of the individual phase, even on curved rings.
   static waveBasis(mesh) {

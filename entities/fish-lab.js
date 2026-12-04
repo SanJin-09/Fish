@@ -64,7 +64,7 @@ function alignLegacy() {
   if (s) {
     s.canvas.style.visibility = legacy.hidden ? '' : 'hidden';
     if (!legacy.hidden) {
-      const point = seabed.view.projectWorld(s.pose.x, s.pose.y, s.pose.z);
+      const point = seabed.view.projectWorld(s.pose.x, s.worldY ?? s.pose.y, s.pose.z);
       const cam = FishWorld.camera;
       legacy.style.left = point.x * cam.scale + cam.x + 'px';
       legacy.style.top = point.y * cam.scale + cam.y + 'px';

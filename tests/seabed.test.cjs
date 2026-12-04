@@ -407,3 +407,20 @@ test('dense sprite batches split at interleaved plants and rebuild when a fish c
     assert(runs[1].every(f => f.along > weed.along));
   }
 });
+
+test('sand clearance includes every touched cell corner across tile seams and ignores rock envelopes', () => {
+  const {TankView,BedField}=scene(), field=new BedField(TankView.forSize(640,360),[]);
+  const original=field.groundMax;
+  field.setRocks([{x:0,z:0,y:0,sx:2,sz:2,sy:12,angle:0}]);
+  assert(field.maxHeight>original);
+  for(const [x,z,w,h] of [[7.8,7.9,.4,.4],[10.1,10.2,30.3,26.1],[-2.1,-1.1,6.3,9.3],
+    [field.cols-4,field.rows-3,8,9],[2.5,20.3,.02,.01]]) {
+    const xs=[x,x+w].map(n=>field.x+n*field.dx);
+    const zs=[z,z+h].map(n=>field.z+n*field.dz);
+    let highest=-Infinity;
+    for(let j=Math.max(0,Math.floor(z));j<=Math.min(field.rows-1,Math.ceil(z+h));j++)
+      for(let i=Math.max(0,Math.floor(x));i<=Math.min(field.cols-1,Math.ceil(x+w));i++)
+        highest=Math.max(highest,field.ground[j*field.cols+i]);
+    assert.equal(field.groundCeiling(...xs,...zs),highest);
+  }
+});

@@ -168,7 +168,44 @@ class BedField {
         this.heights[j*this.cols+i] = TankView.bedHeight(this.x+i*this.dx,this.z+j*this.dz);
     }
     this.ground = this.heights.slice();
+    // Immutable bare-sand bounds. A brush stroke changes the rock envelope,
+    // but must not turn an entire rock column into a swimming exclusion zone.
+    this.tileSize = 8;
+    this.tileCols = Math.ceil(this.cols/this.tileSize);
+    this.groundTiles = new Float32Array(this.tileCols*Math.ceil(this.rows/this.tileSize)).fill(-Infinity);
+    this.groundMax = -Infinity;
+    for (let j=0; j<this.rows; j++) for (let i=0; i<this.cols; i++) {
+      const h=this.ground[j*this.cols+i];
+      const k=Math.floor(j/this.tileSize)*this.tileCols+Math.floor(i/this.tileSize);
+      this.groundTiles[k]=Math.max(this.groundTiles[k],h);
+      this.groundMax=Math.max(this.groundMax,h);
+    }
     this.setRocks(rocks);
+  }
+
+  // Both floor triangles in a grid cell are bounded by the four corner heights.
+  // Include boundary samples, but only take a whole tile if fully enclosed.
+  groundCeiling(left,right,far,near) {
+    const clamp=(n,end)=>Math.max(0,Math.min(end-1,n));
+    const x0=clamp(Math.floor((left-this.x)/this.dx),this.cols);
+    const x1=clamp(Math.ceil((right-this.x)/this.dx),this.cols);
+    const z0=clamp(Math.floor((far-this.z)/this.dz),this.rows);
+    const z1=clamp(Math.ceil((near-this.z)/this.dz),this.rows);
+    const size=this.tileSize;
+    let highest=-Infinity;
+    for(let z=z0; z<=z1;) {
+      const tz=Math.floor(z/size), endZ=Math.min(z1+1,(tz+1)*size);
+      for(let x=x0; x<=x1;) {
+        const tx=Math.floor(x/size), endX=Math.min(x1+1,(tx+1)*size);
+        if(endZ-z===size && endX-x===size)
+          highest=Math.max(highest,this.groundTiles[tz*this.tileCols+tx]);
+        else for(let j=z;j<endZ;j++) for(let i=x;i<endX;i++)
+          highest=Math.max(highest,this.ground[j*this.cols+i]);
+        x=endX;
+      }
+      z=endZ;
+    }
+    return highest;
   }
 
   setRocks(rocks) {

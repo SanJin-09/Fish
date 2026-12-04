@@ -72,7 +72,7 @@ class AquariumCamera {
     this.x = (entering ? this.from.x : 0) * (1 - weight) +
       (innerWidth / 2 - zoom * fish.screenX) * weight;
     this.y = (entering ? this.from.y : 0) * (1 - weight) +
-      (innerHeight / 2 - zoom * fish.screenY) * weight;
+      (innerHeight / 2 - zoom * this.displayY(fish)) * weight;
     this.fishLayer.style.setProperty('--fish-zoom', this.scale);
     this.fishLayer.style.setProperty('--inverse-zoom', 1 / this.scale);
     this.fishLayer.style.setProperty('--camera-inverse-x', -this.x / this.scale);
@@ -93,6 +93,10 @@ class AquariumCamera {
     this.fishLayer.style.removeProperty('--camera-inverse-x');
     this.fishLayer.style.removeProperty('--camera-inverse-y');
     this.world.style.removeProperty('transform');
+  }
+
+  displayY(fish) {
+    return fish.screenY-(window.fishL2?.screenLift?.(fish) ?? 0);
   }
 
   worldPoint(x, y) {
