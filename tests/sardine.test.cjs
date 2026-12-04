@@ -296,3 +296,40 @@ for (const setup of ['single file across seam', 'two merging schools']) {
     }
   });
 }
+
+test('L2 sampling preserves the trajectory, decisions, school membership and RNG of the formation controller', () => {
+  const { createHash } = require('node:crypto');
+  function replay(visual) {
+    const { Sardine, add, context, rngState } = scene(900,540,775);
+    for (const file of ['parametric-fish','tang-shapes','fish-ascii']) {
+      vm.runInContext(fs.readFileSync(path.join(__dirname,'../entities',file+'.js'),'utf8'),context);
+    }
+    const { FishVisualPose, view, renderer } = vm.runInContext(
+      '({FishVisualPose, view:TankView.forSize(), renderer:window.fishL2})', context);
+    renderer.view=view;
+    const digest=createHash('sha256'), actors=[];
+    for (let i=0;i<18;i++) {
+      const f=add(80+(i*89)%750,100+(i*41)%320,i*.41);
+      f.nextDecision=i*90;
+      actors.push({ fish:f, pose:visual?new FishVisualPose(f):null });
+    }
+    for (let tick=1;tick<=480;tick++) {
+      if(tick===90)Sardine.school[3].scatter(.4,-.8,.2);
+      Sardine.step(tick*1000/60);
+      for (const actor of actors) {
+        const f=actor.fish;
+        if(visual && tick%2===0){
+          actor.pose.update(f,view,1/30);
+          actor.pose.phase+=.25;
+          renderer.transform(renderer.profiles.get('sardine').models[2],actor.pose,2,actor);
+        }
+        digest.update(JSON.stringify([f.x,f.y,f.z,f.direction,f.speed,f.targetSpeed,f.state,
+          f.nextDecision,f.sprintLeft,f.fleeTime,f.regroupTime,f.goalZ,[...f.group].map(g=>g.id)]));
+      }
+    }
+    return [digest.digest('hex'),rngState()];
+  }
+  const baseline=replay(false);
+  assert.equal(baseline[0],'61e7c533ec6aa9e0a221c62c83ed6637cf16386d0c3d5f80f1bbd35113013d31');
+  assert.deepEqual(replay(true),baseline);
+});

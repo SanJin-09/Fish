@@ -3,6 +3,7 @@
 class SceneBatch {
   static surfaces = [];
   static hidden = new Set();
+  static separateVisual(entity) { return globalThis.fishL2?.supports(entity); }
 
   static show(entity, shared) {
     if (Boolean(entity.batched) === shared) return;
@@ -28,14 +29,20 @@ class SceneBatch {
   static draw(now) {
     if (FishWorld.fish.size < 48) {
       if (this.surfaces.length || this.hidden.size) this.reset();
-      for (const f of FishWorld.fish) if (f.art) FishCanvas.draw(f, now);
+      for (const f of FishWorld.fish) if (f.art && !this.separateVisual(f)) FishCanvas.draw(f, now);
       return;
     }
     const items = [...FishWorld.fish, ...decorations, ...BubbleBurst.live];
     items.sort((a, b) => a.along - b.along);
     const runs = [];
+    const current = new Set();
     let run;
     for (const item of items) {
+      if (this.separateVisual(item)) {
+        run = null;
+        if (item.art) { this.show(item, true); current.add(item); }
+        continue;
+      }
       if (item.art || (item.stars && item.atlas)) {
         if (!run) { run = []; runs.push(run); }
         run.push(item);
@@ -43,7 +50,6 @@ class SceneBatch {
     }
     // Avoid allocating a viewport-sized canvas for an isolated sprite.
     const shared = new Set(runs.filter(r => r.length >= 8).sort((a,b) => b.length-a.length).slice(0, 6));
-    const current = new Set();
     let index = 0;
     for (const group of runs) {
       const batch = shared.has(group);

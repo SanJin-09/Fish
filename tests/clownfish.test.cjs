@@ -4,11 +4,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function scene() {
+function scene(seed, visual = false) {
   const math = Object.create(Math);
-  math.random = () => 0.5;
+  math.random = seed === undefined ? () => 0.5 :
+    () => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296);
   const node = () => ({ dataset: {}, style: { setProperty() {} }, cloneNode: () => ({ setAttribute() {} }), append() {}, remove() {} });
-  const { Clownfish, FishWorld, FishTraits } = vm.runInNewContext(
+  const context = vm.createContext({ Math: math, innerWidth: 800, innerHeight: 500, document: { createElement: node },
+    window:{},performance: { now: () => 0 }, requestAnimationFrame() {}, cancelAnimationFrame() {} });
+  const { Clownfish, FishWorld, FishTraits } = vm.runInContext(
     fs.readFileSync(path.join(__dirname, '../entities/tank-view.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/depth.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/fish-canvas.js'), 'utf8') + '\n' +
@@ -16,10 +19,57 @@ function scene() {
     fs.readFileSync(path.join(__dirname, '../entities/fish-traits.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/organisms/small-fish.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(__dirname, '../entities/organisms/clownfish.js'), 'utf8') + '\n({ Clownfish, FishWorld, FishTraits })',
-    { Math: math, innerWidth: 800, innerHeight: 500, document: { createElement: node },
-      performance: { now: () => 0 }, requestAnimationFrame() {}, cancelAnimationFrame() {} });
-  return { Clownfish, FishWorld, FishTraits, math, add: (habitats = [], species) => Clownfish.add(node(), habitats, species) };
+    context);
+  let sampleVisual;
+  if(visual){
+    for(const file of ['parametric-fish','tang-shapes','fish-ascii'])
+      vm.runInContext(fs.readFileSync(path.join(__dirname,'../entities',file+'.js'),'utf8'),context);
+    sampleVisual=vm.runInContext(`(()=>{
+      const renderer=window.fishL2, states=new Map();
+      renderer.view=TankView.forSize();
+      return f=>{
+        if(!states.has(f))states.set(f,{pose:new FishVisualPose(f,renderer.profiles.get(f.speciesKey).shape.velocityResponse)});
+        const s=states.get(f);
+        s.pose.update(f,renderer.view,.08);
+        s.pose.phase+=.08*renderer.profiles.get(f.speciesKey).shape.frequency*(.2+.8*s.pose.speed)*2*Math.PI;
+        const vertices=renderer.transform(renderer.profiles.get(f.speciesKey).models[2],s.pose,2,s);
+        if(!vertices.every(Number.isFinite))throw Error('non-finite visual pose');
+      };
+    })()`,context);
+  }
+  return { Clownfish, FishWorld, FishTraits, math, sampleVisual, rngState:()=>seed,
+    add: (habitats = [], species) => Clownfish.add(node(), habitats, species) };
 }
+
+test('clownfish L2 retains seeded movements, rest, groups, habitats and RNG progress', () => {
+  function replay(visual, mixed = false){
+    const {add,Clownfish,FishWorld,FishTraits,sampleVisual,rngState}=scene(7312,visual);
+    const sites=[280,460,610].map((x,i)=>({z:75+i*12,groupCapacity:2,
+      box:()=>({left:x-10,right:x+10,width:20,top:431,bottom:489,height:58})}));
+    const school=Array.from({length:12},(_,i)=>{
+      const f=add(sites,mixed ? Clownfish.species[1+i%2] : undefined);f.x=200+i*23;f.home=f.x/800;FishWorld.index(f);return f;
+    });
+    const digest=require('node:crypto').createHash('sha256');
+    for(let tick=1;tick<=350;tick++){
+      if(tick===110){school[2].pushX=-100;school[2].pushY=-12;school[2].turnAway(Math.PI,tick*80);}
+      for(const f of school){f.step(tick*80,false);FishWorld.index(f);}
+      if(tick%4===0)FishTraits.mergeSchools(800);
+      for(const f of school){
+        sampleVisual?.(f);
+        digest.update(JSON.stringify([f.x,f.y,f.z,f.vx,f.vy,f.speed,f.facing,f.pitch,f.resting,f.remaining,
+          f.targetX,f.targetY,f.goalZ,f.soloUntil,[...f.group].map(g=>g.smallFishId),
+          sites.indexOf(f.group.habitat),sites.indexOf(f.group.destination)]));
+      }
+    }
+    return [digest.digest('hex'),rngState()];
+  }
+  const mixed = replay(false,true);
+  assert.deepEqual(mixed,['1f4e5acaf493b2303d09a7d391ebc129fba8a9575ff96a259ae4f0276ba93a66',2331458210]);
+  assert.deepEqual(replay(true,true),mixed);
+  const baseline=replay(false);
+  assert.deepEqual(baseline,['860bf81b87fe6e83c43aa8d8de5650081d956a13fea38d1d3f7b6e990f8a90af',365670945]);
+  assert.deepEqual(replay(true),baseline);
+});
 
 test('nearby clownfish form independent groups of up to four and can regroup', () => {
   const { Clownfish, FishWorld, add } = scene();

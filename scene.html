@@ -150,6 +150,7 @@ html[data-water="black"] .water-palette { display: none; }
   transition: opacity .5s, filter .5s;
 }
 .wrapped-sprite > :is(.spark, .bubble) { filter: brightness(calc(var(--particle-light) * var(--ambient))); }
+.wrapped-sprite.l2-visual { visibility:hidden; }
 .wrapped-sprite.baked > :first-child { visibility: hidden; }
 .wrapped-sprite > .fish-canvas { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: none;
   opacity: var(--visibility); filter: saturate(var(--saturation)) brightness(calc(var(--water-light, .86) * var(--ambient))); }
@@ -370,6 +371,9 @@ html[data-water="black"] .water-palette { display: none; }
 <script src="/entities/aquarium-camera.js"></script>
 <script src="/entities/fish-traits.js"></script>
 <script src="/entities/fish-canvas.js"></script>
+<script src="/entities/parametric-fish.js"></script>
+<script src="/entities/tang-shapes.js"></script>
+<script src="/entities/fish-ascii.js"></script>
 <script src="/entities/scene-batch.js"></script>
 <script src="/entities/fish-world.js"></script>
 <script src="/entities/organisms/small-fish.js"></script>
@@ -425,6 +429,7 @@ let sceneryFrame;
 let nextKelpLight=0;
 function drawScenery(now) {
   seabed?.draw(now, FishWorld.sunlight);
+  if(seabed?.view) fishL2.draw(now,seabed);
   if(now>=nextKelpLight && decorationBed.kelps.length) {
     ReefKelp.lightFish(decorationBed.kelps,FishWorld.fish,now*.001);
     nextKelpLight=now+150;
@@ -555,6 +560,8 @@ const fishLayer = document.querySelector('#fish');
 FishWorld.camera = new AquariumCamera(document.querySelector('#aquarium-world'));
 function releaseFish(fish) {
   finishBrush();
+  // Claim the presentation before the first paint of a catalog introduction.
+  if (fishL2.supports(fish) && !fishL2.instances.has(fish)) fishL2.create(fish);
   FishWorld.camera.introduce(fish);
   BubbleBurst.at(fish, fishLayer);
 }
@@ -699,6 +706,11 @@ document.addEventListener('dblclick', event => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });
+if (new URLSearchParams(location.search).has('fishLab')) {
+  const script=document.createElement('script');
+  script.src='/entities/fish-lab.js';
+  document.body.append(script);
+}
 if (new URLSearchParams(location.search).get('distances') === '1') {
   const script = document.createElement('script');
   script.src = '/entities/distance-inspector.js';
