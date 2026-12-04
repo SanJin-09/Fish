@@ -82,6 +82,35 @@ export const surfaceFragment = `
     varying float bladeSlope;
   #endif
 
+  #if defined(SAND) || defined(ROCK)
+  uniform sampler2D fishShadowMap;
+  uniform vec4 shadowGrid;
+  uniform float shadowSlope;
+  uniform float shadowTileSize;
+  vec4 shadowEntry(int index) {
+    int width = textureSize(fishShadowMap,0).x;
+    return texelFetch(fishShadowMap,ivec2(index % width,index / width),0);
+  }
+  float fishShade(vec3 p) {
+    if (shadowGrid.z == 0.0) return 1.0;
+    vec2 q = p.xz - vec2(shadowSlope*p.y,0.0);
+    vec2 tile = floor((q-shadowGrid.xy)/shadowTileSize);
+    if (any(lessThan(tile,vec2(0))) || any(greaterThanEqual(tile,shadowGrid.zw))) return 1.0;
+    vec2 bin = shadowEntry(int(tile.y*shadowGrid.z+tile.x)).xy;
+    float darkness = 0.0;
+    for (int j=0; j<int(bin.y); j++) {
+      int index = int(bin.x)+2*j;
+      vec3 caster = shadowEntry(index).xyz;
+      float gap = caster.z-p.y;
+      if (gap < 0.0) continue;
+      vec2 delta = q-caster.xy;
+      vec4 axes = shadowEntry(index+1);
+      vec2 uv = vec2(dot(delta,axes.xy),dot(delta,axes.zw));
+      darkness = max(darkness,(1.0-smoothstep(0.6,1.0,dot(uv,uv)))/(1.0+0.42*gap));
+    }
+    return 1.0-darkness*(0.12+0.52*sunlight);
+  }
+  #endif
   float heightAt(vec2 pos) {
     return heightScale.x + heightScale.y*texture2D(heights,pos*fieldUV.xy+fieldUV.zw).r;
   }
@@ -153,6 +182,19 @@ export const surfaceFragment = `
     // Night adaptation is a display exposure after lighting and fog.
     vec3 exposed = fogged*mix(1.85,1.0,sunlight);
     vec3 ink = sqrt(clamp(exposed,0.0,1.0));
+    #ifdef ROCK
+      // Rock ink is sampled once per character. Integrate across its footprint
+      // so a small fish can shade a cell even when it misses the cell centre.
+      if (shadowGrid.z > 0.0) {
+        vec3 dx = dFdx(p)/3.0, dy = dFdy(p)/3.0;
+        float shade = 0.0;
+        for (int j=-1; j<=1; j++) for (int i=-1; i<=1; i++)
+          shade += fishShade(p+float(i)*dx+float(j)*dy);
+        ink *= shade/9.0;
+      }
+    #elif defined(SAND)
+      ink *= fishShade(p);
+    #endif
     float luminance = sqrt(dot(exposed,vec3(0.2126,0.7152,0.0722)));
     float density = smoothstep(0.10,0.98,luminance);
     #ifdef SAND

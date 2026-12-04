@@ -374,6 +374,7 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 
 <script src="/entities/depth.js"></script>
 <script src="/entities/tank-view.js"></script>
+<script src="/entities/fish-shadows.js"></script>
 <script src="/entities/reef/landscape.js"></script>
 <script src="/entities/kelp-canvas.js"></script>
 <script src="/entities/seabed.js"></script>
@@ -506,6 +507,7 @@ function updateAquariumClock() {
     document.documentElement.dataset.sun = hour < 12 ? 'rising' : 'setting';
   }
   FishWorld.sunlight = sunlight;
+  FishWorld.minuteOfDay = minuteOfDay;
   KelpCanvas.night=Math.max(0,Math.min(30,Math.max(390-minuteOfDay,minuteOfDay-1080)));
   style.setProperty('--sunlight', sunlight.toFixed(4));
   clockTimer = setTimeout(updateAquariumClock, realMsPerGameMinute - now % realMsPerGameMinute);

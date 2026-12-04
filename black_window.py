@@ -13,6 +13,7 @@ ASSETS = {
         'entities/depth.js',
         'entities/tank-view.js',
         'entities/seabed.js',
+        'entities/fish-shadows.js',
         'entities/reef/renderer.js',
         'entities/reef/shaders.js',
         'entities/reef/landscape.js',

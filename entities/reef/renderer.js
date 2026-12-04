@@ -147,7 +147,12 @@ export class ReefRenderer {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     });
     this.sandTarget = this.target.clone();
+    this.shadows = new FishShadows();
+    const shadowMap = new THREE.DataTexture(this.shadows.data, FishShadows.textureWidth, 1, THREE.RGBAFormat, THREE.FloatType);
+    shadowMap.needsUpdate = true;
     this.light = {
+      fishShadowMap: {value:shadowMap}, shadowGrid: {value:new THREE.Vector4()},
+      shadowSlope: {value:0}, shadowTileSize: {value:FishShadows.tileSize},
       encodeDepth: {value: false}, sunlight: {value: 1}, time: {value: 0},
       rockTint: {value: new THREE.Vector3(...BedField.rockTint)},
       depthRange: {value: new THREE.Vector2()}, heights: {value: null},
@@ -293,6 +298,18 @@ export class ReefRenderer {
     this.light.kelpNight.value=KelpCanvas.night;
     this.due = now + 100;
     this.light.sunlight.value = sunlight;
+    const shadows = this.shadows;
+    shadows.update(view,this.field,FishWorld.fish,window.fishL2,FishWorld.minuteOfDay ?? 720);
+    if (shadows.active) {
+      const map = this.light.fishShadowMap.value;
+      if (map.image.data !== shadows.data) {
+        map.dispose();
+        map.image = {data:shadows.data,width:FishShadows.textureWidth,height:shadows.data.length/(4*FishShadows.textureWidth)};
+      }
+      map.needsUpdate = true;
+      this.light.shadowSlope.value = shadows.slope;
+      this.light.shadowGrid.value.set(shadows.x,shadows.z,shadows.cols,shadows.rows);
+    } else this.light.shadowGrid.value.z = 0;
     this.light.time.value = now*.001;
     const renderer = this.renderer;
     renderer.setRenderTarget(this.target);

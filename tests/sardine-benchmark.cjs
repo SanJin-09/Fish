@@ -123,6 +123,10 @@ function send(method, params = {}, sessionId) {
     console.log(await ev('('+require('./fish-ground-check.cjs').toString()+')()'));
     return;
   }
+  if (process.argv.includes('--shadow-check')) {
+    console.log(await ev('('+require('./fish-shadow-check.cjs').toString()+')()'));
+    return;
+  }
   if (process.argv.includes('--inflation-check')) {
     const result=await ev('('+require('./porcupine-inflation-check.cjs').toString()+')()');
     console.log(result);

@@ -8,7 +8,7 @@ function scene() {
   const context = vm.createContext({innerWidth: 800, innerHeight: 600, document: {
     createElement: () => ({style: {setProperty() {}}, offsetWidth: 20, offsetHeight: 80})
   }});
-  const files = ['depth', 'tank-view', 'reef/landscape', 'kelp-canvas', 'seabed', 'organisms/decoration'];
+  const files = ['depth', 'tank-view', 'reef/landscape', 'kelp-canvas', 'fish-shadows', 'seabed', 'organisms/decoration'];
   const source = files.map(f => fs.readFileSync(path.join(__dirname, '../entities', f + '.js'), 'utf8')).join('\n');
   return {...vm.runInContext(source + '\n({Depth, TankView, Seabed, BedField, Decoration, DecorationBed})', context), context};
 }
@@ -327,6 +327,23 @@ test('sand pixels tile the viewport at fractional DPR and retain lit relief at n
   }
   assert(colors.size>=3);
   assert(sand.cells[0].fog > sand.cells.at(-1).fog);
+  const caster = {x:105,y:100,z:90,bodyLength:38,el:{style:{}}};
+  context.FishWorld={fish:new Set(), minuteOfDay:720};
+  sand.due=0; sand.draw(0,1);
+  const clear=image.data.slice();
+  context.FishWorld.fish.add(caster);
+  const shadedPixels=()=>{
+    sand.due=0; sand.draw(0,1);
+    let count=0;
+    for (let i=1;i<clear.length;i+=4) if (image.data[i]<clear[i]) count++;
+    return count;
+  };
+  const small=shadedPixels();
+  assert(small>0);
+  caster.bodyLength*=2;
+  assert(shadedPixels()>small*2);
+  context.FishWorld.fish.clear();
+  assert.equal(shadedPixels(),0);
   const field = new BedField(TankView.forSize(),[{x:0,y:1,z:0,sx:1,sy:1,sz:1,angle:0}]);
   assert(field.sample(0,0) > field.sample(0,0,field.ground)+.5);
 });

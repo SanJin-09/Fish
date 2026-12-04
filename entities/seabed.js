@@ -78,10 +78,11 @@ class Seabed {
     const sample = (sx,sy,surface) => {
       const p = Seabed.hit(view,field,sx,sy,surface);
       if (!p) return;
+      const {x,y,z} = p;
       const eyeDepth = -(p.x*view.sinY+p.z*view.cosY)*view.cosP-p.y*view.sinP;
       const fog = BedField.fog*Seabed.smooth(near,far,eyeDepth);
       const qx = p.x-p.y*BedField.sun[0]/BedField.sun[1], qz = p.z-p.y*BedField.sun[2]/BedField.sun[1];
-      return {eyeDepth,sx,sy,qx,qz,fog,rock:surface!==field.ground && p.y-field.sample(p.x,p.z,field.ground)>.025,
+      return {x,y,z,eyeDepth,sx,sy,qx,qz,fog,rock:surface!==field.ground && p.y-field.sample(p.x,p.z,field.ground)>.025,
         ...Seabed.lighting(field,p,surface)};
     };
     this.sampleSurface = sample;
@@ -94,6 +95,13 @@ class Seabed {
         const cell = sample(sx,sy,field.heights);
         if (cell) {
           cell.index=j*this.cols+i;
+          if (cell.rock) {
+            cell.shadowSamples=[];
+            for (let v=-1; v<=1; v++) for (let u=-1; u<=1; u++) {
+              const p = Seabed.hit(view,field,sx+u*this.cellW/3,sy+v*this.cellH/3);
+              if (p) cell.shadowSamples.push(p);
+            }
+          }
           this.cells.push(cell);
         }
       }
@@ -196,6 +204,10 @@ class Seabed {
     if (view !== this.view || ratio !== this.ratio || this.version !== this.bed.version) this.rebuild(view,ratio);
     else if (now < this.due && sunlight === this.sunlight) return;
     this.sunlight = sunlight;
+    if (typeof FishWorld !== 'undefined') {
+      this.shadows ??= new FishShadows();
+      this.shadows.update(view,this.field,FishWorld.fish,globalThis.fishL2,FishWorld.minuteOfDay ?? 720);
+    }
     this.due = now+250;
     const ambient = BedField.nightAmbient+.10*sunlight, exposure = 1.85-.85*sunlight;
     const sky = [.48+.17*sunlight,.84+.08*sunlight,1.32-.26*sunlight];
@@ -228,8 +240,16 @@ class Seabed {
         const rgb = lit.map((v,k) => exposure*(fog*water[k]+(1-fog)*(v+(litLuma-v)*desaturate)));
         const lum = Math.sqrt(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]);
         const density = Seabed.smooth(.10,.98,lum);
+        let shade = 1;
+        if (!visible && this.shadows?.active) {
+          if (cell.shadowSamples?.length) {
+            let sum = 0;
+            for (const p of cell.shadowSamples) sum += this.shadows.shade(p.x,p.y,p.z,sunlight);
+            shade = sum/cell.shadowSamples.length;
+          } else shade = this.shadows.shade(cell.x,cell.y,cell.z,sunlight);
+        }
         if (terrain) {
-          const gain = .33+.50*density;
+          const gain = (.33+.50*density)*shade;
           const offset = cell.index*4, data = this.sandImage.data;
           for (let k=0;k<3;k++) data[offset+k]=Math.round(63*gain*Math.sqrt(Math.min(1,rgb[k])))*255/63;
           data[offset+3]=255;
@@ -238,7 +258,7 @@ class Seabed {
         const rank = Math.min(BedField.glyphs.length-1,Math.floor(density*BedField.glyphs.length));
         const hash = Math.imul(i+1,0x85ebca6b) >>> 0;
         const variant = hash/4294967296 < .025 && ((Math.floor(time*.65+hash%31)+i)&1);
-        ctx.fillStyle = 'rgb('+rgb.map(v => Math.round(255*Math.sqrt(Math.min(1,v)))).join(' ')+')';
+        ctx.fillStyle = 'rgb('+rgb.map(v => Math.round(255*shade*Math.sqrt(Math.min(1,v)))).join(' ')+')';
         ctx.globalAlpha = .13+.25*density+.075*(1-sunlight);
         ctx.fillRect(sx-this.cellW/2,sy-this.cellH/2,this.cellW,this.cellH);
         ctx.globalAlpha = 1;
