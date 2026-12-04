@@ -10,6 +10,7 @@ class Porcupinefish {
     FishTraits.apply(this, Porcupinefish.species.key, FishTraits.porcupinefish, this.body);
     SmallFish.drawSpecies(this.body, Porcupinefish.species);
     this.el = mountSprite(this.body, parent);
+    this.visualRestLength = this.body.offsetWidth;
     Depth.set(this);
     this.inflatedUntil = 0;
     this.inRange = new Set();

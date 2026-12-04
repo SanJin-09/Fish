@@ -6,11 +6,11 @@ const vm = require('node:vm');
 
 function model() {
   const context = vm.createContext({ window: { innerWidth: 1280, innerHeight: 720 } });
-  for (const file of ['tank-view', 'depth', 'tang-shapes', 'parametric-fish', 'fish-ascii']) {
+  for (const file of ['tank-view', 'depth', 'parametric-fish', 'tang-shapes', 'reef-fish-shapes', 'ocean-fish-shapes', 'blacktip-porcupine-shapes', 'fish-ascii']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../entities', file + '.js'), 'utf8'), context);
   }
   return vm.runInContext(
-    '({ renderer:window.fishL2, shape:SardineShape, view:TankView.forSize(), FishVisualPose, ParametricFish, tangs:[BlueTangShape, YellowTangShape] })',
+    '({ renderer:window.fishL2, shape:SardineShape, view:TankView.forSize(), FishVisualPose, ParametricFish, species:[BlueTangShape, YellowTangShape, EmperorAngelfishShape, TrevallyShape, CornetfishShape, GrouperShape, MahiMahiShape, SunfishShape, BlacktipShape, PorcupineShape] })',
     context
   );
 }
@@ -28,7 +28,7 @@ test('body topology is closed and nondegenerate at every mesh resolution', () =>
         assert(
           Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > 1e-10
         );
-        if (!['side', 'belly', 'back', 'band', 'rim'].includes(material)) continue;
+        if (!['side', 'belly', 'back', 'band', 'rim', 'filament'].includes(material)) continue;
         for (const [i, j] of [
           [a, b],
           [b, c],
@@ -99,12 +99,12 @@ test('the three clownfish bands wrap around the volume and low-detail views are 
   assert.equal(small,renderer.transform(clown.models[3],pose,3,{}));
 });
 
-test('tang appendages attach inside the volume and orthographic views expose different silhouettes', () => {
-  const {renderer,view,ParametricFish,tangs} = model();
+test('species appendages attach inside the volume and orthographic views expose different silhouettes', () => {
+  const {renderer,view,ParametricFish,species} = model();
   renderer.view=view;
-  for (const shape of tangs) {
+  for (const shape of species) {
     const mesh=new ParametricFish(shape,0);
-    assert.equal(shape.fans.length,7);
+    assert.equal(shape.fans.length,({sunfish:5,trevally:8,porcupinefish:5,blacktip:9})[shape.key] ?? 7);
     for (const {root:[x,y,z],name} of shape.fans) {
       const j=shape.sections.findIndex(row => row[0]>=x);
       const a=shape.sections[j-1], b=shape.sections[j], t=(x-a[0])/(b[0]-a[0]);
@@ -119,15 +119,20 @@ test('tang appendages attach inside the volume and orthographic views expose dif
       const xs=coords.filter((_,i)=>i%3===0);
       widths.push(Math.max(...xs)-Math.min(...xs));
     }
-    assert(widths[0]>2*widths[1] && widths[0]>2*widths[2]);
+    const ratio = shape.key==='blacktip' ? 1.7 : 2; // wide, swept pectorals
+    assert(widths[0]>ratio*widths[1] && widths[0]>ratio*widths[2],shape.key+' '+widths);
   }
 });
 
-test('tang pose follows world velocity across frame rates and ignores the wrap discontinuity', () => {
-  const {view,FishVisualPose,tangs} = model();
-  for (const shape of tangs) {
+test('species pose follows world velocity across frame rates and ignores the wrap discontinuity', () => {
+  const {view,FishVisualPose,species} = model();
+  for (const shape of species) {
     function run(hz) {
       const f={smallFishId:7,x:300,y:400,z:80,vx:24,vy:-12,speed:26,facing:1,traits:{cruise:26}};
+      if (['trevally','cornetfish','grouper','mahi-mahi','sunfish','blacktip','porcupinefish'].includes(shape.key)) {
+        delete f.vx; delete f.vy; delete f.facing;
+        f.heading=Math.atan2(-12,24); f.constructor={cruise:26}; f.traits={};
+      }
       const pose = new FishVisualPose(f,shape.velocityResponse);
       for (let i=0;i<=hz*2;i++) {
         f.x=300+24*i/hz; f.y=400-12*i/hz; f.z=80+3*i/hz;
@@ -143,5 +148,117 @@ test('tang pose follows world velocity across frame rates and ignores the wrap d
     }
     const reference=run(120);
     for (const hz of [30,60]) run(hz).forEach((v,i)=>assert(Math.abs(v-reference[i])<.02));
+  }
+});
+
+
+test('target fin attachments stay in their section frames through the maximum turn and beat', () => {
+  const {renderer,view,species}=model();
+  renderer.view=view;
+  for (const shape of species.slice(2)) {
+    const mesh=renderer.profiles.get(shape.key).models[0];
+    for (const {root:[x,y,z]} of shape.fans) {
+      const hub=mesh.vertices.findIndex(([a,b,c])=>a===x && b===y && c===z);
+      assert(hub>=0);
+      const j=shape.sections.findIndex(row=>row[0]>=x);
+      const a=shape.sections[j-1], b=shape.sections[j], t=(x-a[0])/(b[0]-a[0]);
+      const [h,w,offset]=[1,2,3].map(k=>a[k]+t*(b[k]-a[k]));
+      const probe={shape,vertices:[[x,offset,0,-1,0],[x,offset+h,0,-1,0],[x,offset,w,-1,0]]};
+      for(const phase of [0,Math.PI/2,Math.PI,3*Math.PI/2]) {
+        const pose={yaw:2,pitch:.67,roll:.20,phase,speed:2.4};
+        const skin=renderer.transform(probe,pose,0,{});
+        const body=renderer.transform(mesh,pose,0,{});
+        for(let axis=0;axis<3;axis++) {
+          const attached=skin[axis]+(y-offset)/h*(skin[axis+3]-skin[axis])+z/w*(skin[axis+6]-skin[axis]);
+          assert(Math.abs(attached-body[3*hub+axis])<2e-7,shape.key+' detached fin');
+        }
+      }
+    }
+  }
+});
+
+
+test('the cornetfish caudal filament continues between the forked lobes during a beat', () => {
+  const {renderer,view}=model();
+  renderer.view=view;
+  const profile=renderer.profiles.get('cornetfish');
+  const tail=profile.shape.fans.find(fin=>fin.name==='tail');
+  const notchX=tail.root[0]+tail.outline.find(([dx,y])=>dx>0 && y===0)[0];
+  for (const mesh of profile.models) {
+    const tip=mesh.vertices.findIndex(([x,y,z])=>x===notchX && y===0 && z===0);
+    const ring=mesh.vertices.map((p,i)=>[p,i]).filter(([[x,y,z]])=>x===notchX && (y!==0 || z!==0));
+    assert(tip>=0 && ring.length===4);
+    for(const phase of [0,1,2,3,4,5]) {
+      const coords=renderer.transform(mesh,{yaw:1.2,pitch:.45,roll:.2,speed:2.4,phase},0,{});
+      for(let k=0;k<3;k++) {
+        const centre=ring.reduce((sum,[,i])=>sum+coords[i*3+k],0)/4;
+        assert(Math.abs(coords[tip*3+k]-centre)<1e-7);
+      }
+    }
+  }
+});
+
+
+test('sunfish opposing foils sweep together about rooted hinges at every visual LOD', () => {
+  const {renderer,view}=model();
+  renderer.view=view;
+  const profile=renderer.profiles.get('sunfish');
+  assert.deepEqual(Array.from(profile.shape.fans,fin=>fin.name).sort(),['anal','clavus','dorsal','pectoral','pectoral']);
+  const localY=[0,-view.cosP,-view.sinP], localZ=[-view.sinY,view.cosY*view.sinP,-view.cosY*view.cosP];
+  for (const mesh of profile.models) {
+    const rest=Object.create(mesh);
+    rest.shape={...mesh.shape,strokeAngle:0};
+    const levers=Array.from(mesh.vertices,vertex=>vertex[6] ?? 0);
+    const tips=[Math.max(...levers),Math.min(...levers)];
+    assert(tips[0]>.35 && tips[1]<-.35);
+    for (const sign of [-1,1]) {
+      const ridge=mesh.vertices.filter((p,i)=>levers[i]*sign>.1).map(p=>p[2]);
+      assert(Math.max(...ridge)>.02 && Math.min(...ridge)<-.02,'edge-on foil lost thickness');
+    }
+    for(const wave of [-1,1]) {
+      const pose={yaw:0,pitch:0,roll:0,speed:1,phase:wave*Math.PI/2-.8};
+      const moved=renderer.transform(mesh,pose,0,{});
+      const fixed=renderer.transform(rest,pose,0,{});
+      for(const lever of tips) {
+        const i=levers.indexOf(lever);
+        const delta=Array.from(moved.slice(3*i,3*i+3),(n,k)=>n-fixed[3*i+k]);
+        const dot=axis=>delta.reduce((sum,n,k)=>sum+n*axis[k],0);
+        assert(Math.abs(dot(localZ)-Math.abs(lever)*Math.sin(wave*profile.shape.strokeAngle))<1e-6);
+        assert(Math.abs(Math.hypot(dot(localY)+lever,dot(localZ))-Math.abs(lever))<1e-6);
+      }
+      levers.forEach((lever,i)=>{
+        if(lever===0) assert.deepEqual(moved.subarray(3*i,3*i+3),fixed.subarray(3*i,3*i+3));
+      });
+    }
+  }
+});
+
+test('inflation preserves hull triangles, erects spines and keys the miniature by form', () => {
+  const {renderer,view}=model();
+  renderer.view=view;
+  const pose={yaw:.2,pitch:.1,roll:0,phase:1,speed:.4};
+  for (const mesh of renderer.profiles.get('porcupinefish').models) {
+    const {vertices,morphDelta}=mesh;
+    const rest=renderer.transform(mesh,pose,mesh.lod,{morph:0});
+    const puff=renderer.transform(mesh,pose,mesh.lod,{morph:1});
+    assert(puff.every(Number.isFinite));
+    assert.notDeepEqual(rest,puff);
+    const radius = amount => Math.max(...vertices.slice(0,mesh.bodyVertexCount)
+      .map((v,i)=>v[2]+amount*morphDelta[3*i+2]));
+    // LOD 4 samples only four body intervals and omits the widest mid-body ring.
+    assert(radius(1)>(mesh.lod===4 ? 1.8 : 1.9)*radius(0));
+    for(const amount of [0,.25,.5,.75,1]) {
+      const xyz=vertices.map((v,i)=>v.slice(0,3).map((n,j)=>n+amount*morphDelta[3*i+j]));
+      for(const [a,b,c] of mesh.faces.slice(0,mesh.bodyFaceCount)) {
+        const u=xyz[b].map((n,j)=>n-xyz[a][j]), v=xyz[c].map((n,j)=>n-xyz[a][j]);
+        assert(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-9);
+      }
+    }
+    if (mesh.lod<4) {
+      const tip=mesh.faces.find(f=>f[3]==='spine')[2];
+      assert(morphDelta[3*tip]<-.03);
+      assert(Math.hypot(morphDelta[3*tip+1],morphDelta[3*tip+2])>.09);
+    }
+    if (mesh.lod>=3) assert.equal(puff,renderer.transform(mesh,pose,mesh.lod,{morph:1}));
   }
 });

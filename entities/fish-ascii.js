@@ -22,6 +22,12 @@ class FishAsciiRenderer {
   supports(fish) {
     return this.enabled && this.profiles.has(fish.speciesKey);
   }
+  displayLength(fish) {
+    const length = fish.bodyLength ?? fish.visualRestLength ?? fish.schooling.perception / FishTraits.schooling.perception;
+    const shape=this.profiles.get(fish.speciesKey).shape;
+    const morph=this.instances.get(fish)?.morph ?? shape.morphAmount?.(fish) ?? 0;
+    return length * (shape.displayScale ?? 1) * (1+morph*(shape.morphLengthGain ?? 0));
+  }
   hasFish() {
     for (const fish of FishWorld.fish) if (this.supports(fish)) return true;
     return false;
@@ -39,7 +45,7 @@ class FishAsciiRenderer {
     const state = {
       fish: f,
       profile: this.profiles.get(f.speciesKey),
-      bodyLength: f.bodyLength ?? f.schooling.perception / FishTraits.schooling.perception,
+      bodyLength: this.displayLength(f),
       pose: new FishVisualPose(f, this.profiles.get(f.speciesKey).shape.velocityResponse),
       canvas,
       ctx: canvas.getContext('2d'),
@@ -63,6 +69,7 @@ class FishAsciiRenderer {
     const ctl = this.controls,
       v = this.view;
     let { yaw, pitch, roll, phase, speed } = pose;
+    let morph = state.morph ?? 0;
     let key;
     if (lod >= 3 && !ctl.inspect) {
       const bins = [
@@ -72,6 +79,10 @@ class FishAsciiRenderer {
         Math.round((phase * 4) / Math.PI) % 8,
         Math.round(speed * 3)
       ];
+      if (mesh.morphDelta) {
+        morph=Math.round(morph*4)/4;
+        bins.push(morph);
+      }
       key = mesh.shape.key + ':' + lod + ':' + bins.join(',');
       if (this.lowViews.has(key)) return this.lowViews.get(key);
       [yaw, pitch, roll, phase, speed] = [
@@ -94,25 +105,37 @@ class FishAsciiRenderer {
     const out = key ? new Float32Array(count) : state.coords;
     let lastS, bend, slope, lateralScale;
     const finBeat = Math.sin(phase + 0.8);
+    const turnBend = mesh.shape.turnBend ?? .18;
+    const stroke = (mesh.shape.strokeAngle ?? 0) * finBeat * (.35+.65*Math.min(speed,1.5));
+    const strokeSide = Math.sin(stroke), strokeLift = Math.cos(stroke)-1;
     const tailBeat = Math.sin(phase - mesh.shape.wave - .35);
     const sinPhase = Math.sin(phase),
       cosPhase = Math.cos(phase);
     const basis = (mesh.waveBasis ??= ParametricFish.waveBasis(mesh));
     for (let i = 0; i < mesh.vertices.length; i++) {
-      const [s, h, w, hinge, flutter, lateralFin] = mesh.vertices[i];
+      const [s, restH, restW, hinge, flutter, lateralFin] = mesh.vertices[i];
+      const delta=mesh.morphDelta, k=3*i;
+      const h=delta ? restH+morph*delta[k+1] : restH;
+      const w=delta ? restW+morph*delta[k+2] : restW;
       if (s !== lastS) {
         const j = 4 * i;
-        bend = amp * (sinPhase * basis[j] + cosPhase * basis[j + 1]) + 0.18 * roll * s * s;
-        slope = amp * (sinPhase * basis[j + 2] + cosPhase * basis[j + 3]) + 0.36 * roll * s;
+        bend = amp * (sinPhase * basis[j] + cosPhase * basis[j + 1]) + turnBend * roll * s * s;
+        slope = amp * (sinPhase * basis[j + 2] + cosPhase * basis[j + 3]) + 2 * turnBend * roll * s;
         lateralScale = ctl.girth / Math.hypot(1, slope);
         lastS = s;
       }
       const side = w * lateralScale;
-      const forward = mesh.shape.pivot - s + slope * side;
+      const forward = mesh.shape.pivot - s + slope * side - (delta ? morph*delta[k] : 0);
       const flap = hinge >= 0 ? flutter * (s - hinge) * 5 : 0;
-      const dy = h * ctl.girth + (lateralFin ? 0 : flap * finBeat);
-      const lateral = side + bend + (lateralFin ? flap * tailBeat : 0),
-        up = dy * cr - lateral * sr,
+      let dy = h * ctl.girth + (lateralFin ? 0 : flap * finBeat);
+      let lateral = side + bend + (lateralFin ? flap * tailBeat : 0);
+      const lever = mesh.vertices[i][6];
+      if (lever) {
+        const sweep = Math.sign(lever)*strokeSide;
+        dy += (lever*strokeLift - w*sweep)*ctl.girth;
+        lateral += (lever*sweep + w*strokeLift)*ctl.girth;
+      }
+      const up = dy * cr - lateral * sr,
         right = dy * sr + lateral * cr;
       const x = cy * (cp * forward - sp * up) - sy * right,
         y = sp * forward + cp * up,
@@ -152,6 +175,15 @@ class FishAsciiRenderer {
     const base = env.colors[mat],
       gain = intensity * env.water * this.controls.tint * (1 - env.fog) * (1 - 0.18 * env.dark);
     const channel = (n, waterColor) => Math.min(255, 4 * Math.round((n * gain + waterColor * env.fog) / 4));
+    if (env.packed) {
+      const bytes = this.colorBytes ??= new Uint8Array(4);
+      this.colorWord ??= new Uint32Array(bytes.buffer);
+      bytes[0] = channel(base[0], env.waterColor[0]);
+      bytes[1] = channel(base[1], env.waterColor[1]);
+      bytes[2] = channel(base[2], env.waterColor[2]);
+      bytes[3] = 255;
+      return this.colorWord[0];
+    }
     return (
       'rgb(' +
       channel(base[0], env.waterColor[0]) +
@@ -210,7 +242,7 @@ class FishAsciiRenderer {
     }
     return s.hullLight;
   }
-  raster(s, xyz, mesh, px, py, scale, worldLength, depth, reef, stamp = false) {
+  raster(s, xyz, mesh, px, py, scale, worldLength, depth, reef, stamp = false, pixels = null) {
     const { cw, ch, cols, rows } = this,
       sun = BedField.sun,
       v = this.view,
@@ -221,10 +253,12 @@ class FishAsciiRenderer {
       lightZ = -along * v.cosP - sun[1] * v.sinP;
     const vertexLight = mesh.shape.skyFill && !stamp && s.lod < 2
       ? this.hullLight(s,mesh,xyz,lightX,lightY,lightZ) : null;
-    const cells = (s.cells ??= new Map());
-    cells.clear();
+    const cells = pixels ? null : (s.cells ??= new Map());
+    cells?.clear();
     const env = stamp ? null : this.lighting(s);
-    const reuse = !stamp && scale > 200 && !this.controls.inspect;
+    if (pixels) env.packed = true;
+    const smoothInks = vertexLight ? Object.create(null) : null;
+    const reuse = !stamp && !pixels && !this.controls.inspect;
     if (reuse) s.samplePool ??= [];
     else s.samplePool = undefined;
     let used = 0;
@@ -267,7 +301,7 @@ class FishAsciiRenderer {
       const fill = mesh.dorsal[ai] !== undefined && mesh.shape.skyFill
         ? mesh.shape.skyFill*(-ny*v.cosP-nz*v.sinP+.18) : 0;
       const light = this.irradiance(sky, diffuse, specular, fill);
-      const pattern = mesh.dorsal[ai] !== undefined && mesh.shape.surfaceMaterial;
+      const pattern = mesh.dorsal[ai] !== undefined && mesh.lod < (mesh.shape.patternLevels ?? 5) && mesh.shape.surfaceMaterial;
       let patternedInks;
       let ink;
       let glyph;
@@ -286,16 +320,20 @@ class FishAsciiRenderer {
         }
       }
       if (points) points.push([ax, ay, bx, by, cx, cy, nx, ny]);
-      for (let j = y0; j <= y1; j++)
-        for (let i = x0; i <= x1; i++) {
+      // Edge functions are affine under the tank's orthographic projection.
+      const unit = 1/(scale*area);
+      const duX=cw*vy*unit, duY=-ch*vx*unit, dvX=-cw*uy*unit, dvY=ch*ux*unit;
+      const dx0=(x0+.25)*cw-ax, dy0=(y0+.25)*ch-ay;
+      const startU=(dx0*vy-dy0*vx)*unit, startV=(dy0*ux-dx0*uy)*unit;
+      const duSample=.5*(duX+duY), dvSample=.5*(dvX+dvY);
+      for (let j = y0; j <= y1; j++) {
+        let u0=startU+(j-y0)*duY, v0=startV+(j-y0)*dvY;
+        for (let i = x0; i <= x1; i++, u0+=duX, v0+=dvX) {
           // Fixed diagonal subcell samples retain slender tail lobes at small sizes.
           let nearest = Infinity,
             coverage = 0, sampleU = 0, sampleV = 0;
-          for (let f = 0.25; f < 1; f += 0.5) {
-            const dx = ((i + f) * cw - ax) / scale,
-              dy = ((j + f) * ch - ay) / scale;
-            const u = (dx * vy - dy * vx) / area,
-              w = (ux * dy - uy * dx) / area;
+          for (let sample=0; sample<2; sample++) {
+            const u=u0+sample*duSample, w=v0+sample*dvSample;
             if (u < 0 || w < 0 || u + w > 1) continue;
             coverage++;
             const surfaceDepth = depth + (xyz[a + 2] + u * uz + w * vz) * worldLength;
@@ -313,7 +351,7 @@ class FishAsciiRenderer {
             const t = 1 - sampleU - sampleV;
             const x = mesh.vertices[ai][0]*t + mesh.vertices[bi][0]*sampleU + mesh.vertices[ci][0]*sampleV;
             const h = mesh.dorsal[ai]*t + mesh.dorsal[bi]*sampleU + mesh.dorsal[ci]*sampleV;
-            region = pattern(x, h, mat);
+            region = pattern(x, h, mat, mesh.lod);
           }
           if (stamp) {
             if (!cells.has(k) || nearest < cells.get(k)[2])
@@ -321,16 +359,21 @@ class FishAsciiRenderer {
             continue;
           }
           if (pattern && vertexLight) {
-            patternedInks ??= Object.create(null);
             const level = Math.round(32*(vertexLight[ai] + sampleU*(vertexLight[bi]-vertexLight[ai])
               + sampleV*(vertexLight[ci]-vertexLight[ai])));
-            const ramp = patternedInks[region] ??= [];
+            const ramp = smoothInks[region] ??= [];
             ink = ramp[level] ??= this.ink(region,level/32,env);
           } else if (pattern) {
             patternedInks ??= Object.create(null);
             ink = patternedInks[region] ??= this.ink(region,light,env);
           } else ink ??= this.ink(mat, light, env);
           this.depth[k] = nearest;
+          if (pixels) {
+            if (this.owner[k] !== s.fish.smallFishId) s.written++;
+            this.owner[k] = s.fish.smallFishId;
+            pixels[k] = ink;
+            continue;
+          }
           this.owner[k] = s.fish.smallFishId;
           if (reuse) {
             let pixel = cells.get(k);
@@ -353,26 +396,32 @@ class FishAsciiRenderer {
             nearest
           ]);
         }
+      }
     }
   }
   // Small views cache glyphs, material and relative surface depth. Translation,
   // water colour and scene occlusion remain live for each school member.
-  stamp(s, xyz, mesh, px, py, scale, length, reef) {
+  stamp(s, xyz, mesh, px, py, scale, length, reef, pixels = null) {
     const { cw, ch, cols } = this,
-      span = Math.min(s.lod === 4 ? 3 : Infinity, Math.max(1, Math.round((scale / cw) * 2) / 2));
+      span = Math.min(s.lod === 4 ? mesh.shape.thumbnailSpan ?? 3 : Infinity, Math.max(1, Math.round((scale / cw) * 2) / 2));
     this.stamps ??= new WeakMap();
     let variants = this.stamps.get(xyz);
     if (!variants) {
       variants = new Map();
       this.stamps.set(xyz, variants);
     }
-    let sprite = variants.get(span);
+    // A subcell shift matters when a tubular body is only one cell high.
+    const bins = mesh.shape.stampOffsets ?? 1;
+    const fx = Math.floor((px/cw-Math.floor(px/cw))*bins);
+    const fy = Math.floor((py/ch-Math.floor(py/ch))*bins);
+    const variant = (2*span*bins+fx)*bins+fy;
+    let sprite = variants.get(variant);
     if (!sprite) {
       const tile = Object.create(this),
         pad = Math.ceil(span) + 2;
       tile.cols = tile.rows = pad * 2 + 1;
       const temp = {};
-      tile.raster(temp, xyz, mesh, (pad + 0.5) * cw, (pad + 0.5) * ch, span * cw, 1, 0, null, true);
+      tile.raster(temp, xyz, mesh, (pad + (fx+.5)/bins) * cw, (pad + (fy+.5)/bins) * ch, span * cw, 1, 0, null, true);
       sprite = Array.from(temp.cells, ([k, data]) => [
         (k % tile.cols) - pad,
         Math.floor(k / tile.cols) - pad,
@@ -391,13 +440,14 @@ class FishAsciiRenderer {
       }
       if (!sprite.length) sprite = [[0, 0, '.', 'side', 0, 0.4, 0]];
       if (variants.size >= 8) variants.clear();
-      variants.set(span, sprite);
+      variants.set(variant, sprite);
     }
-    const cells = (s.cells ??= new Map()),
+    const cells = pixels ? null : (s.cells ??= new Map()),
       ix = Math.floor(px / cw),
       iy = Math.floor(py / ch);
     const env = this.lighting(s),
       sky = FishWorld.sunlight;
+    if (pixels) env.packed = true;
     for (const [dx, dy, glyph, mat, offset, diffuse, specular, fill] of sprite) {
       const x = ix + dx,
         y = iy + dy,
@@ -406,7 +456,11 @@ class FishAsciiRenderer {
       if (x < 0 || y < 0 || x >= cols || y >= this.rows || !this.visibleCell(k, d, reef)) continue;
       this.depth[k] = d;
       this.owner[k] = s.fish.smallFishId;
-      cells.set(k, [glyph, this.ink(mat, this.irradiance(sky, diffuse, specular, fill), env), d]);
+      const ink = this.ink(mat, this.irradiance(sky, diffuse, specular, fill), env);
+      if (pixels) {
+        pixels[k] = ink;
+        s.written++;
+      } else cells.set(k, [glyph, ink, d]);
     }
   }
   irradiance(sky, diffuse, specular, fill = 0) {
@@ -439,22 +493,75 @@ class FishAsciiRenderer {
     this.pen.fillText(glyph, x + 4, y + 12, 8);
     return tile;
   }
-  paintSchool() {
-    const first = this.instances.values().next().value;
-    if (!this.schoolCanvas?.canvas.isConnected) {
-      const canvas = first.canvas.cloneNode(false);
-      first.canvas.parentElement.append(canvas);
-      this.schoolCanvas = { canvas, ctx: canvas.getContext('2d'), cells: new Map() };
+  packedColor(ink) {
+    let color=this.packedInks.get(ink);
+    if (color === undefined) {
+      const rgb=ink.match(/\d+/g).map(Number);
+      color=new Uint32Array(Uint8Array.of(...rgb,255).buffer)[0];
+      this.packedInks.set(ink,color);
     }
-    const group = this.schoolCanvas;
+    return color;
+  }
+  canBatch() {
+    return FishWorld.fish.size >= 16 && !decorations.length && !BubbleBurst.live.length &&
+      !this.controls.inspect && !FishWorld.camera.target;
+  }
+  // Estimate the small end-on footprint before allocating a screen-sized tile.
+  // A mixed DOM/L2 tank needs individual canvases for interleaved depth order.
+  useDirectSurface() {
+    if (!this.canBatch()) return false;
+    let cells = 0;
+    for (const fish of FishWorld.fish) {
+      const shape = this.profiles.get(fish.speciesKey)?.shape;
+      if (!shape) return false;
+      const length = (fish.bodyLength ?? fish.visualRestLength ?? 0) * (shape.displayScale ?? 1) / shape.length;
+      cells += length * length * shape.projectedArea[0] / (this.cw*this.ch);
+    }
+    return cells > Math.max(2048,.01*this.cols*this.rows);
+  }
+  prepareSchool(dense, first) {
+    let group = this.schoolCanvas;
+    if (!group?.canvas.isConnected || group.dense !== dense) {
+      group?.canvas.remove();
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;image-rendering:pixelated;transform-origin:0 0';
+      first.canvas.parentElement.append(canvas);
+      group = this.schoolCanvas = { canvas, ctx: canvas.getContext('2d'), dense, cells: new Map() };
+    }
     group.fish = first.fish;
-    group.cells.clear();
+    if (dense) {
+      // This branch is panorama-only. One texel maps to one screen cell.
+      // Reuse the global cell index instead of merging and re-indexing Maps.
+      const {canvas,ctx} = group;
+      if (!group.image || canvas.width !== this.cols || canvas.height !== this.rows) {
+        canvas.width=this.cols; canvas.height=this.rows;
+        canvas.style.width=this.cols*this.cw+'px';
+        canvas.style.height=this.rows*this.ch+'px';
+        group.image=ctx.createImageData(this.cols,this.rows);
+        group.pixels=new Uint32Array(group.image.data.buffer);
+      }
+      group.pixels.fill(0);
+      this.packedInks ??= new Map();
+      if (this.packedInks.size>4096) this.packedInks.clear();
+      canvas.hidden=false;
+      canvas.style.zIndex=Depth.order(first.fish.along);
+    } else group.cells.clear();
+    return group;
+  }
+  paintSchool(totalCells) {
+    const dense = totalCells > Math.max(2048,.01*this.cols*this.rows);
+    const group = this.prepareSchool(dense, this.instances.values().next().value);
     for (const s of this.instances.values()) {
       s.canvas.hidden = true;
       if (!s.cells) continue;
-      for (const [k, sample] of s.cells) if (this.owner[k] === s.fish.smallFishId) group.cells.set(k, sample);
+      for (const [k, sample] of s.cells) {
+        if (this.owner[k] !== s.fish.smallFishId) continue;
+        if (dense) group.pixels[k]=this.packedColor(sample[1]);
+        else group.cells.set(k,sample);
+      }
     }
-    this.paint(group, true);
+    if (dense) group.ctx.putImageData(group.image,0,0);
+    else this.paint(group, true);
   }
   // A large portrait can cover tens of thousands of cells. Upload the cell
   // colours once, then let Canvas expand the tile with nearest-neighbour sampling.
@@ -474,14 +581,7 @@ class FishAsciiRenderer {
     if (palette.size>4096) palette.clear();
     for (const [k,sample] of s.cells) {
       if (!shared && this.owner[k]!==s.fish.smallFishId) continue;
-      const ink=sample[1];
-      let color=palette.get(ink);
-      if (color===undefined) {
-        const rgb=ink.match(/\d+/g).map(Number);
-        color=new Uint32Array(Uint8Array.of(...rgb,255).buffer)[0];
-        palette.set(ink,color);
-      }
-      pixels[(Math.floor(k/this.cols)-top)*tile.width+k%this.cols-left]=color;
+      pixels[(Math.floor(k/this.cols)-top)*tile.width+k%this.cols-left]=this.packedColor(sample[1]);
     }
     s.tileCtx.putImageData(s.tileImage,0,0,0,0,w,h);
     s.ctx.imageSmoothingEnabled=false;
@@ -523,7 +623,8 @@ class FishAsciiRenderer {
       'matrix(var(--inverse-zoom,1),0,0,var(--inverse-zoom,1),var(--camera-inverse-x,0),var(--camera-inverse-y,0)) ' +
       'translate(' + l*cw + 'px,' + t*ch + 'px)';
     canvas.style.zIndex = Depth.order(s.fish.along);
-    if (cells.size > 2048 && cells.size > (r-l+1)*(b-t+1)*.2 && !this.controls.inspect) {
+    if (!this.controls.inspect && (shared ? cells.size > 2048 :
+      cells.size > 120 && cells.size > (r-l+1)*(b-t+1)*.12)) {
       this.paintDense(s,l,t,r,b,shared);
       return;
     }
@@ -620,10 +721,21 @@ class FishAsciiRenderer {
     this.depth.fill(Infinity);
     this.owner.fill(-1);
     const stats = { deform: 0, raster: 0, compose: 0, lods: [0, 0, 0, 0, 0], cells: 0 };
+    const direct = this.useDirectSurface();
+    let group;
     for (const f of FishWorld.fish) {
       if (!this.supports(f)) continue;
       const s = this.instances.get(f) ?? this.create(f),
         p = s.pose;
+      if (direct) {
+        if (!group) {
+          const start = performance.now();
+          group = this.prepareSchool(true, s);
+          stats.compose += performance.now()-start;
+        }
+        s.canvas.hidden = true;
+        s.written = 0;
+      }
       const { shape, models } = s.profile;
       p.update(f, v, dt);
       const ctl = this.controls;
@@ -633,20 +745,25 @@ class FishAsciiRenderer {
         s.heldSpeed ??= p.speed;
         p.speed = s.heldSpeed;
       } else s.heldSpeed = undefined;
-      p.phase +=
-        2 *
-        Math.PI *
-        shape.frequency *
-        (0.2 + 0.8 * p.speed) *
-        ctl.frequency *
-        (ctl.paused ? ctl.step || 0 : dt);
+      const cadence = shape.idleFrequency === undefined
+        ? shape.frequency * (.2 + .8*p.speed)
+        : shape.idleFrequency + (shape.frequency-shape.idleFrequency)*p.speed;
+      p.phase += 2*Math.PI*cadence*ctl.frequency*(ctl.paused ? ctl.step || 0 : dt);
       const centre = v.projectWorld(p.x, p.y, p.z),
         px = centre.x * cam.scale + cam.x,
-        py = centre.y * cam.scale + cam.y;
+        baseY = centre.y * cam.scale + cam.y;
+      if (shape.morphAmount) {
+        const target=ctl.morphOverride ?? shape.morphAmount(f);
+        s.morph ??= target;
+        const elapsed=ctl.paused ? ctl.step || 0 : dt;
+        s.morph += (target-s.morph)*(1-Math.exp(-shape.morphResponse*elapsed));
+      }
+      s.bodyLength = this.displayLength(f);
       const scale = (s.bodyLength * cam.scale * (ctl.magnify || 1)) / shape.length;
       s.cells?.clear();
-      if (scale<=200) s.samplePool=undefined;
-      if (px + scale < 0 || px - scale > v.w || py + scale < 0 || py - scale > v.h) {
+      // Discard a portrait's large allocation after returning to the overview.
+      if (s.samplePool?.length > 2048 && scale <= 200) s.samplePool=undefined;
+      if (f.el.style.visibility === 'hidden' || px + scale < 0 || px - scale > v.w || baseY + scale < 0) {
         s.canvas.hidden = true;
         continue;
       }
@@ -658,11 +775,17 @@ class FishAsciiRenderer {
         s,
         (scale * scale * (shape.projectedArea[0] + shape.projectedArea[1] * foreshorten)) / (this.cw * this.ch)
       );
-      stats.lods[s.lod]++;
+
       let start = performance.now();
       const mesh = models[s.lod],
         xyz = this.transform(mesh, p, s.lod, s),
         length = scale / (v.scale * cam.scale);
+      const py=baseY;
+      if (py+scale<0 || py-scale>v.h) {
+        s.canvas.hidden=true;
+        continue;
+      }
+      stats.lods[s.lod]++;
       if (ctl.inspect === 'spine') {
         const verts = this.transform(
           { shape, vertices: shape.sections.map(([x]) => [x, 0, 0, -1, 0]) },
@@ -675,28 +798,23 @@ class FishAsciiRenderer {
       stats.deform += performance.now() - start;
       start = performance.now();
       s.depth = -centre.along * v.cosP - p.y * v.sinP;
-      if (s.lod >= 3 && !ctl.inspect) this.stamp(s, xyz, mesh, px, py, scale, length, reef);
-      else this.raster(s, xyz, mesh, px, py, scale, length, s.depth, reef);
+      if (s.lod >= 3 && !ctl.inspect) this.stamp(s, xyz, mesh, px, py, scale, length, reef, group?.pixels);
+      else this.raster(s, xyz, mesh, px, py, scale, length, s.depth, reef, false, group?.pixels);
       stats.raster += performance.now() - start;
-      stats.cells += s.cells.size;
+      stats.cells += direct ? s.written : s.cells.size;
     }
     const start = performance.now();
-    if (
-      this.instances.size >= 16 &&
-      this.instances.size === FishWorld.fish.size &&
-      !decorations.length &&
-      !BubbleBurst.live.length &&
-      !this.controls.inspect &&
-      !FishWorld.camera.target
-    )
-      this.paintSchool();
+    if (group) group.ctx.putImageData(group.image,0,0);
+    else if (this.canBatch() && this.instances.size === FishWorld.fish.size) this.paintSchool(stats.cells);
     else {
       if (this.schoolCanvas) this.schoolCanvas.canvas.hidden = true;
       for (const s of this.instances.values()) if (s.cells) this.paint(s);
     }
-    stats.compose = performance.now() - start;
+    stats.compose += performance.now() - start;
     this.stats = stats;
     this.controls.step = 0;
   }
 }
-window.fishL2 = new FishAsciiRenderer([SardineShape, ClownfishShape, BlueTangShape, YellowTangShape]);
+window.fishL2 = new FishAsciiRenderer([SardineShape, ClownfishShape, BlueTangShape, YellowTangShape,
+  EmperorAngelfishShape, TrevallyShape, CornetfishShape, GrouperShape, MahiMahiShape, SunfishShape,
+  BlacktipShape, PorcupineShape]);

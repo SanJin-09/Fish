@@ -4,11 +4,6 @@ function tangFan(name, root, outline, flutter, material = 'fin', axis = 'vertica
   return { name, root, outline, flutter, material, axis };
 }
 
-function medianFin(name, root, points, flutter, material) {
-  return tangFan(name, [...root, 0], points.map(([x,y]) => [x,y,0]), flutter,
-    material, name === 'tail' ? 'lateral' : 'vertical');
-}
-
 function tangPairedFins(pectoral, pelvic, reach) {
   return [-1,1].flatMap(side => [
     tangFan('pectoral', [pectoral[0], pectoral[1], side * pectoral[2]],

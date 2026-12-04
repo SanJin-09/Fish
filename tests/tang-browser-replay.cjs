@@ -1,6 +1,6 @@
 // Run in the live page with the normal FishWorld scheduler, real font metrics,
 // habitat proxies and reef depth. The harness owns the clock for this replay.
-module.exports = async function replayTangSchool(legacy) {
+module.exports = async function replaySchool(legacy, trio = false) {
   resetScene();
   FishWorld.stop();
   cancelAnimationFrame(sceneryFrame);
@@ -8,7 +8,7 @@ module.exports = async function replayTangSchool(legacy) {
   FishWorld.start = () => {};
   fishL2.enabled = !legacy;
   const css=document.createElement('style');
-  css.textContent='.small-fish > span {animation-play-state:paused !important}';
+  css.textContent='.trevally-body-section,.small-fish > span {animation-play-state:paused !important}';
   document.head.append(css);
   let seed=7043, calls=0, now=1000;
   Math.random=()=>{
@@ -22,7 +22,8 @@ module.exports = async function replayTangSchool(legacy) {
   decorationBed.plantKelp({x:6,z:3});
   const sites=decorationBed.habitats;
   const fish=Array.from({length:12},(_,i)=>{
-    const f=Clownfish.add(fishLayer,sites,Clownfish.species[1+i%2]);
+    const f=trio ? makeBenchFish(['emperor-angelfish','trevally','cornetfish'][i%3])
+      : Clownfish.add(fishLayer,sites,Clownfish.species[1+i%2]);
     f.x=innerWidth*.45+i*7; f.y=innerHeight-48; f.z=85+i;
     FishWorld.index(f);
     return f;
@@ -47,6 +48,8 @@ module.exports = async function replayTangSchool(legacy) {
       f.escapeUntil,f.pushX,f.pushY,f.schoolZ,f.nextTick,f.crossing,
       [...f.group].map(g=>g.smallFishId),sites.indexOf(f.group.habitat),sites.indexOf(f.group.destination)
     ]);
+    if(trio) fish.forEach((f,j)=>rows[j].push(f.course,f.heading,f.pause,f.decision,f.cruiseHeight,
+      f.finPhase,f.tailPhase,f.bodyLength,f.bodyHeight,f.drawZ,f.el.style.visibility));
     if(fish[0].crossing && fish[0].last===now) wraps++;
     frames.push(JSON.stringify([calls,seed,rows]));
   }

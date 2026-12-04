@@ -60,7 +60,11 @@ class AquariumCamera {
     // of the viewport. Account for clipping on very elongated fish.
     const sx = innerWidth / w, sy = innerHeight / h;
     const area = this.areaFraction;
-    const zoom = Math.max(Math.sqrt(area * sx * sy), area * sx, area * sy);
+    let zoom = Math.max(Math.sqrt(area * sx * sy), area * sx, area * sy);
+    // Keep long appendages in frame even when the projected body is nearly end-on.
+    const l2 = window.fishL2;
+    const span = l2?.supports(fish) && l2.profiles.get(fish.speciesKey).shape.focusSpan;
+    if (span) zoom = Math.min(zoom, span * Math.min(innerWidth, innerHeight) / l2.displayLength(fish));
     const t = entering ? elapsed / 250 : 1 - Math.max(0, elapsed - focusMs) / returnMs;
     const weight = t * t * (3 - 2 * t);
     const restScale = entering ? this.from.scale : 1;

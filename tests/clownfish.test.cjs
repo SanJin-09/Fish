@@ -22,7 +22,7 @@ function scene(seed, visual = false) {
     context);
   let sampleVisual;
   if(visual){
-    for(const file of ['parametric-fish','tang-shapes','fish-ascii'])
+    for(const file of ['parametric-fish','tang-shapes','reef-fish-shapes', 'ocean-fish-shapes','blacktip-porcupine-shapes','fish-ascii'])
       vm.runInContext(fs.readFileSync(path.join(__dirname,'../entities',file+'.js'),'utf8'),context);
     sampleVisual=vm.runInContext(`(()=>{
       const renderer=window.fishL2, states=new Map();

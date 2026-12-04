@@ -102,14 +102,60 @@ function send(method, params = {}, sessionId) {
   console.log('Renderer', await ev('[seabed.constructor.name,navigator.userAgent,innerWidth,innerHeight,devicePixelRatio]'));
   await ev("timeSlider.value=720;timeSlider.dispatchEvent(new Event('input',{bubbles:true}))");
   await wait(350);
-  if (process.argv.includes('--legacy') && !process.argv.includes('--replay')) {
+  await ev(`window.makeBenchFish = (key) => {
+    const parent = fishLayer, sites = decorationBed.habitats;
+    if (key === 'blacktip') return new Blacktip(parent,sites);
+    if (key === 'porcupinefish') return new Porcupinefish(parent,sites);
+    if (key === 'grouper') return new Grouper(parent,sites);
+    if (key === 'mahi-mahi') return new MahiMahi(parent,sites);
+    if (key === 'sunfish') return new Sunfish(parent,sites);
+    if (key === 'trevally') return new Trevally(parent,sites);
+    if (key === 'cornetfish') return new Cornetfish(parent,sites);
+    if (key === 'sardine') return new Sardine(parent);
+    const entry=Clownfish.species.find(s=>s.key===key);
+    if (!entry) throw Error('unknown benchmark species '+key);
+    return Clownfish.add(parent,sites,entry);
+  }`);
+  if (process.argv.includes('--legacy') && !process.argv.includes('--replay') && !process.argv.includes('--ocean-replay') && !process.argv.includes('--predator-replay')) {
     await ev('fishL2.profiles.delete('+speciesKey+')');
   }
-  if (process.argv.includes('--replay')) {
-    const result=await ev('('+require('./tang-browser-replay.cjs').toString()+')('+
-      process.argv.includes('--legacy')+')');
+  if (process.argv.includes('--inflation-check')) {
+    const result=await ev('('+require('./porcupine-inflation-check.cjs').toString()+')()');
     console.log(result);
+    if (process.env.FISH_GALLERY) {
+      const {data}=await c('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:1152,height:360,scale:1}});
+      fs.writeFileSync(process.env.FISH_GALLERY,Buffer.from(data,'base64'));
+    }
+    return;
+  }
+  if (process.argv.includes('--predator-replay')) {
+    const replay=require('./blacktip-porcupine-replay.cjs');
+    const result=await ev('('+replay.toString()+')('+process.argv.includes('--legacy')+')');
+    console.log(JSON.stringify(result));
     require('node:assert/strict').deepEqual(result,{
+      hash:'2009ead62d5dcbd2b0472abc43fdbbe0b3bf79bb0685d4e27f554969831a55ba',
+      rng:3674379564,calls:281,inflatedFrames:301,deflated:true,scattered:10,perched:468,wraps:12
+    });
+    return;
+  }
+  if (process.argv.includes('--ocean-replay')) {
+    const result=await ev('('+require('./ocean-browser-replay.cjs').toString()+')('+process.argv.includes('--legacy')+')');
+    console.log(JSON.stringify(result));
+    require('node:assert/strict').deepEqual(result,{
+      sha256:'4a0cd11ff0e19923f9d9ccd459fd193537b5f78d3cf28b2a333081a348c71159',rng:2631249315,calls:624,
+      events:{wraps:10,chases:1,returns:1,frightened:1,bursts:3,pauses:2,reefChanges:3,pushedPrey:219}
+    });
+    return;
+  }
+  if (process.argv.includes('--replay')) {
+    const trio=process.argv.includes('--trio');
+    const result=await ev('('+require('./tang-browser-replay.cjs').toString()+')('+
+      process.argv.includes('--legacy')+','+trio+')');
+    console.log(result);
+    require('node:assert/strict').deepEqual(result,trio ? {
+      sha256:'17af4875040da83ba8eaa144f3f3f339389eda701007e4cf82de046cf35d9116',
+      seed:1852233158,calls:449,wraps:2,sites:2
+    } : {
       sha256:'846e1bb1cd369d459a02ae5011113bc2ab1c7affd2aeb1342aa1a64a561fdbed',
       seed:1001922407,calls:516,wraps:2,sites:2
     });
@@ -117,10 +163,11 @@ function send(method, params = {}, sessionId) {
   }
   if (process.env.FISH_SCENE_SHOTS || process.argv.includes('--scene')) {
     // Pin the same normal camera subject and daylight for before/after comparisons.
-    await ev(`const subject = Clownfish.add(fishLayer, decorationBed.habitats,
-      Clownfish.species.find(s => s.key === ${speciesKey}));
+    await ev(`const subject = makeBenchFish(${speciesKey});
       FishWorld.stop(); cancelAnimationFrame(sceneryFrame); clearTimeout(clockTimer);
-      Object.assign(subject,{x:innerWidth/2,y:innerHeight-65,z:90,facing:1,pitch:0});
+      const testHeight=({blacktip:.5,porcupinefish:.65,grouper:.55,'mahi-mahi':.15,sunfish:.20})[subject.speciesKey];
+      Object.assign(subject,{x:innerWidth/2,y:testHeight ? innerHeight*testHeight : innerHeight-65,z:90,pitch:0});
+      if(subject.facing!==undefined) subject.facing=1; else subject.heading=0;
       drawFishPose(subject); drawFishAt(subject,subject.x,subject.y);
       Object.assign(fishL2.controls,{manual:{yaw:-Math.PI/6,pitch:0,roll:0},paused:true});
       seabed.due=0;seabed.draw(1000,1);fishL2.last=0;fishL2.draw(1000,seabed);`);
@@ -131,6 +178,10 @@ function send(method, params = {}, sessionId) {
       if (process.env.FISH_SCENE_SHOTS)
         fs.writeFileSync(process.env.FISH_SCENE_SHOTS+'-'+view+'.png',Buffer.from(data,'base64'));
       if (await ev('fishL2.supports(subject)')) {
+        if (view==='focus') await ev(`if(fishL2.instances.get(subject).profile.shape.focusSpan) {
+          const keys=[...fishL2.instances.get(subject).cells.keys()];
+          if(keys.some(k=>k%fishL2.cols<2 || k%fishL2.cols>fishL2.cols-3)) throw Error('long fish cropped');
+        }`);
         console.log(view,await ev('('+verifyScreenshot.toString()+')('+JSON.stringify(data)+')'));
       }
     }
@@ -144,6 +195,21 @@ function send(method, params = {}, sessionId) {
           throw Error('missed subject after resize');`);
       const {data}=await c('Page.captureScreenshot',{format:'png'});
       console.log('resize + DPR change',await ev('('+verifyScreenshot.toString()+')('+JSON.stringify(data)+')'));
+      if(!['trevally','cornetfish','emperor-angelfish','grouper','mahi-mahi','sunfish','blacktip','porcupinefish'].includes(species)) return;
+      await ev(`FishWorld.stop(); FishWorld.start=()=>{}; FishWorld.camera.restore();
+        for(let i=0;i<64;i++) {
+          const peer=makeBenchFish(${speciesKey});
+          peer.x=(i%8+.5)*innerWidth/8; peer.y=.8*innerHeight; peer.z=(Math.floor(i/8)+.5)*Depth.range/8;
+          drawFishAt(peer,peer.x,peer.y);
+        }
+        fishL2.last=0; fishL2.draw(1200,seabed);
+        if(!fishL2.schoolCanvas || (!fishL2.schoolCanvas.dense && subject.speciesKey!=='porcupinefish'))
+          throw Error('missing overview batch surface');`);
+      const batch=await c('Page.captureScreenshot',{format:'png'});
+      // Compare the batch screenshot against independently rasterized individual fish.
+      await ev(`for (const s of fishL2.instances.values()) s.pose.update=()=>{};
+        fishL2.canBatch=()=>false; fishL2.last=0; fishL2.draw(1200,seabed);`);
+      console.log('dense school',await ev('('+verifyScreenshot.toString()+')('+JSON.stringify(batch.data)+')'));
     }
     return;
   }
@@ -170,17 +236,11 @@ function send(method, params = {}, sessionId) {
   const measurements=[];
   const focusBench=process.argv.includes('--focus-bench');
   for (const count of focusBench ? [1] : [1, 10, 30, 100]) {
-    if (species.endsWith('-tang')) await ev(`resetScene(); SmallFish.nextId=0; benchSeed=321;`);
-
-    await ev(
-      species !== 'sardine'
-        ? `while(Clownfish.school.length<${count})Clownfish.add(fishLayer,decorationBed.habitats,Clownfish.species.find(s=>s.key===${speciesKey}))`
-        : 'while(Sardine.school.length<' + count + ')new Sardine(fishLayer)'
-    );
-    if (species.endsWith('-tang')) await ev(`if (FishWorld.fish.size !== ${count} ||
-      Clownfish.school.some(f=>f.speciesKey!==${speciesKey} || f.group.size>f.traits.groupLimit))
-      throw Error('population or school size mismatch');`);
-    if (focusBench) await ev('FishWorld.camera.focus(Clownfish.school[0])');
+    await ev(`resetScene(); SmallFish.nextId=0; benchSeed=321;
+      while(FishWorld.fish.size<${count}) makeBenchFish(${speciesKey});
+      if([...FishWorld.fish].some(f=>f.speciesKey!==${speciesKey} || (f.traits.tags.includes('schooling') ? f.group.size>f.traits.groupLimit : !!f.group)))
+        throw Error('population or school size mismatch');`);
+    if (focusBench) await ev('FishWorld.camera.focus([...FishWorld.fish][0])');
     await wait(900);
     const result = await ev('(' + sample.toString() + ')()');
     measurements.push({count,...result});
@@ -259,6 +319,7 @@ async function verifyScreenshot(data) {
   const colors=new Map();
   let checked=0;
   for(const [k,[,ink]] of state.cells) {
+    if(fishL2.owner[k]!==subject.smallFishId) continue;
     const x=(k%fishL2.cols)*pitch, y=Math.floor(k/fishL2.cols)*pitch;
     if(x+pitch>copy.width || y<60*devicePixelRatio || y>copy.height-60*devicePixelRatio) continue;
     if(!colors.has(ink)) colors.set(ink,ink.match(/\d+/g).map(Number));

@@ -6,10 +6,10 @@ module.exports = function verifyAquarium() {
   let seed = 713;
   Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const key = new URLSearchParams(location.search).get('fishLab');
-  const species = Clownfish.species.find(s => s.key === key);
+  const species = inventory.find(item => item.key === key && key !== 'sardine');
   const renderer = window.fishL2,
     ctl = renderer.controls,
-    fish = species ? Clownfish.school[0] : Sardine.school[0],
+    fish = [...FishWorld.fish][0],
     v = seabed.view;
   check(fish && document.querySelector('#fish-lab'), 'developer entry did not create a fish');
   const results = {},
@@ -25,7 +25,12 @@ module.exports = function verifyAquarium() {
   const size = endPixel-firstPixel, block = new Uint8Array(size*size*4);
   gl.readPixels(firstPixel,gl.drawingBufferHeight-endPixel,size,size,gl.RGBA,gl.UNSIGNED_BYTE,block);
   check(block[3]===255 && block[1]>0 && block.every((value,k)=>value===block[k%4]), 'sand pixel has a gap');
-  Object.assign(ctl, { paused: true, magnify: 11, lod: 0, fixed: { x: 0, y: 2, z: 0 } });
+  const length = renderer.displayLength(fish);
+  const profile=renderer.profiles.get(fish.speciesKey);
+  const heights=profile.models[0].vertices.map(p=>p[1]);
+  const fullHeight=(Math.max(...heights)-Math.min(...heights))*length/profile.shape.length;
+  const galleryZoom = Math.min(11,300/length,192/fullHeight);
+  Object.assign(ctl, { paused: true, magnify: galleryZoom, lod: 0, fixed: { x: 0, y: 2, z: 0 } });
   function render(reef = seabed) {
     renderer.last = 0;
     renderer.draw(performance.now(), reef);
@@ -46,11 +51,12 @@ module.exports = function verifyAquarium() {
     gallery.append(panel);
   }
   const original = fish.el.firstElementChild.cloneNode(true);
-  original.style.cssText = 'position:static;transform:scale(5);font-family:monospace';
+  original.style.cssText = 'position:static;transform:scale('+Math.min(5, galleryZoom)+')';
+  if (fish.tailPhase !== undefined || fish.species?.facesLeft) original.style.transform += ' scaleX(-1)';
   card('2D reference', original);
   // Lab magnification also enlarges the geometry in depth. Isolate silhouettes
   // for the atlas; switch the real reef back on for obstruction tests below.
-  const showIsolated=species?.key.endsWith('-tang');
+  const showIsolated=!!species;
   const previousHideReef=renderer.hideReef;
   if (showIsolated) renderer.hideReef=true;
   for (const [name, yaw, pitch, roll] of [
@@ -62,7 +68,7 @@ module.exports = function verifyAquarium() {
   ]) {
     ctl.manual = { yaw, pitch, roll };
     results[name] = render();
-    if (name === 'Lateral' && species?.key.endsWith('-tang')) {
+    if (name === 'Lateral' && species && state().profile.shape.conformDetails) {
       // Isolate the sealed trunk so true gaps between paired fins aren't
       // mistaken for holes. Full-fish coverage must contain every hull sample.
       const probe=Object.create(renderer);
@@ -84,6 +90,16 @@ module.exports = function verifyAquarium() {
       }
       for(const ys of columns.values())
         check(ys.length===Math.max(...ys)-Math.min(...ys)+1,'hole in projected trunk');
+      for (const side of [-1,1]) {
+        probe.depth.fill(Infinity);
+        const eye=Object.create(mesh);
+        eye.bodyFaceCount=0;
+        eye.faces=mesh.faces.filter(([a,,,mat])=>mat==='eye' && Math.sign(mesh.vertices[a][2])===side);
+        probe.raster(surface,xyz,eye,px.x,px.y,scale,scale/v.scale,surface.depth,seabed);
+        const eyePixels=[...surface.cells];
+        const visible=eyePixels.filter(([k,pixel])=>Math.abs(state().cells.get(k)?.[2]-pixel[2])<1e-6).length;
+        check(eyePixels.length>0 && (side>0 ? visible>0 : visible===0),'eye self-occlusion '+side);
+      }
       const fixedPose=JSON.stringify([...state().cells]);
       render();
       check(JSON.stringify([...state().cells])===fixedPose,'stationary surface changed pixels');
@@ -99,7 +115,7 @@ module.exports = function verifyAquarium() {
     results.Lateral > 2 * results.Anterior && results.Dorsal < results.Lateral,
     'orientation does not change the sampled volume'
   );
-  if (species?.key.endsWith('-tang')) {
+  if (species && state().profile.shape.conformDetails) {
     ctl.manual = {yaw:-Math.PI/6,pitch:0,roll:0};
     const base = {...ctl.fixed};
     const start = render(), first = new Set(state().cells.keys());
@@ -116,8 +132,8 @@ module.exports = function verifyAquarium() {
     ctl.lod=-1;
     const switches=[];
     let prevLod, prevCount;
-    for (let step=0;step<90;step++) {
-      ctl.magnify=.50+step*.035;
+    for (let step=0;step<80 && prevLod!==0;step++) {
+      ctl.magnify=(.035*1.08**step) * 32/length;
       const count=render(), lod=state().lod;
       if (prevLod!==undefined && lod!==prevLod) {
         check(lod===prevLod-1 && Math.abs(count-prevCount)<=Math.max(5,prevCount*.5),
@@ -128,9 +144,10 @@ module.exports = function verifyAquarium() {
     }
     check(switches.length>=3,'LOD sweep missed transitions');
     results.lodEntries=switches;
-    ctl.magnify=11;
+    ctl.magnify=galleryZoom;
     renderer.hideReef=previousHideReef;
   }
+  renderer.hideReef=previousHideReef;
   function checkPixels(surface) {
     check(renderer.cw === pitch && renderer.ch === pitch, 'fish grid is not 2 px square');
     const {cells, ctx, canvas} = surface;
@@ -172,13 +189,35 @@ module.exports = function verifyAquarium() {
   const held = state().pose.phase;
   render();
   check(state().pose.phase === held, 'paused phase advanced');
-  FishWorld.sunlight = 1;
+  function beatAt(speed) {
+    state().heldSpeed=speed;
+    const before=state().pose.phase;
+    ctl.step=1/30;
+    render();
+    return state().pose.phase-before;
+  }
+  const restFrequency=profile.shape.idleFrequency ?? .2*profile.shape.frequency;
+  check(Math.abs(beatAt(1)/beatAt(0)-profile.shape.frequency/restFrequency)<1e-5,
+    'visual cadence did not match the species speed curve');
+  state().heldSpeed=1;
+  const compare=[...document.querySelectorAll('#fish-lab button')].find(b=>b.textContent==='2D / L2');
+  compare.click(); alignLegacy();
+  check(!legacy.hidden && legacy.firstElementChild && state().canvas.style.visibility==='hidden','missing 2D reference');
+  compare.click(); alignLegacy();
+  check(legacy.hidden && state().canvas.style.visibility==='','missing L2 after comparison');
+  function setClock(minutes) {
+    timeSlider.value=minutes;
+    timeSlider.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  setClock(720);
+  check(FishWorld.sunlight===1,'noon clock input did not illuminate the tank');
   render();
   const day = [...state().cells.values()].map((v) => v[1]).join();
-  FishWorld.sunlight = 0;
+  setClock(0);
+  check(FishWorld.sunlight===0,'midnight clock input did not darken the tank');
   render();
   check(day !== [...state().cells.values()].map((v) => v[1]).join(), 'night palette unchanged');
-  FishWorld.sunlight = 1;
+  setClock(720);
   // Drive the normal simulation-to-screen path, without a fixed lab position.
   // Check actual surviving glyphs on the existing bed in all four corners.
   const fixedBeforeCorners=ctl.fixed;
@@ -226,10 +265,15 @@ module.exports = function verifyAquarium() {
         (k) =>
           Math.abs(((k % renderer.cols) + 0.5) * renderer.cw - x) < 3.5 &&
           Math.abs((Math.floor(k / renderer.cols) + 0.5) * renderer.ch - y) < 5.5
-      ).length;
+      );
     }
-    const front = at(d - 2),
-      back = at(d + Math.min(gap * 0.8, 1.5));
+    // Offset the near skin past the decoration. A thick fish can straddle
+    // grass even when its centre is behind the blade.
+    const sample = at(d-2);
+    check(sample.length>0,'missing foreground surface in '+label);
+    const near = Math.min(...sample.map(k=>state().cells.get(k)[2]));
+    const thickness = (d-2)-near;
+    const front = sample.length, back = at(d+thickness+Math.min(gap*.8,1.5)).length;
     check(front > back, label + ' expected partial or full occlusion; got ' + front + '/' + back);
     return [front, back];
   }
@@ -252,6 +296,7 @@ module.exports = function verifyAquarium() {
   reefs.forEach((reef, i) => (results[names[i] + ' coral'] = testObstruction(reef, old[i], next[i], 'coral')));
   ctl.fixed = { x: 0, y: 10, z: 0 };
   render();
+  ctl.magnify=1;
   const frontFish = new Sardine(fishLayer);
   render();
   const frontState = renderer.instances.get(frontFish);
@@ -292,14 +337,14 @@ module.exports = function verifyAquarium() {
     position(frontFish, 0);
     render();
     const k = hit;
-    check(renderer.owner[k] === fish.smallFishId, 'clownfish did not win the reversed depth test');
+    check(renderer.owner[k] === fish.smallFishId, 'subject did not win the reversed depth test');
     clickFish(((k % renderer.cols) + 0.5) * renderer.cw, (Math.floor(k / renderer.cols) + 0.5) * renderer.ch);
-    check(camera.observing && camera.target === fish, 'clownfish was not picked by its rendered silhouette');
+    check(camera.observing && camera.target === fish, 'subject was not picked by its rendered silhouette');
     document.body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
-    check(!camera.target, 'clownfish observation did not exit');
+    check(!camera.target, 'subject observation did not exit');
   }
   if (species) {
-    const peer=Clownfish.add(fishLayer,decorationBed.habitats,species);
+    const peer=species.create();
     position(frontFish,-5);
     position(peer,3);
     render();
@@ -328,6 +373,10 @@ module.exports = function verifyAquarium() {
       decorationBed.corals.length,
     'backdrop did not restore the painted reef'
   );
+  const hidden = fish.el.style.visibility;
+  fish.el.style.visibility='hidden';
+  check(render()===0 && !renderer.owner.includes(fish.smallFishId),'blocked fish still owns visible cells');
+  fish.el.style.visibility=hidden;
   resetScene();
   renderEmpty();
   function renderEmpty() {
@@ -335,7 +384,9 @@ module.exports = function verifyAquarium() {
     renderer.draw(performance.now(), seabed);
   }
   check(!renderer.instances.size, 'stale canvases after reset');
-  const spriteFish = new Trevally(fishLayer, decorationBed.habitats);
+  const spriteFish = new Blacktip(fishLayer, decorationBed.habitats);
+  // Explicitly exercise the original fallback now that every catalog fish has a profile.
+  spriteFish.speciesKey='unregistered-test-fish';
   const rect = spriteFish.el.firstElementChild.getBoundingClientRect();
   clickFish((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
   check(camera.observing && camera.target === spriteFish, 'legacy fish could not be selected');
@@ -347,7 +398,9 @@ module.exports = function verifyAquarium() {
   );
   resetScene();
   Object.assign(ctl, { magnify: 1, lod: -1, manual: { yaw: -Math.PI / 6, pitch: 0, roll: 0 } });
-  inventory.find((item) => item.name === (species?.name ?? '沙丁鱼')).spawn();
+  const row=[...document.querySelectorAll('#items .catalog-item')].find(label=>label.textContent===(species?.name ?? '沙丁鱼'));
+  row.querySelector('input').click();
+  document.querySelector('#spawn').click();
   check([...FishWorld.fish][0].el.classList.contains('l2-visual'),'catalog briefly exposed legacy sprite');
   FishWorld.camera.update(performance.now() + 400);
   renderEmpty();
@@ -356,29 +409,60 @@ module.exports = function verifyAquarium() {
     'catalog introduction failed to show the high-detail mesh'
   );
   checkPixels([...renderer.instances.values()][0]);
+  camera.update(camera.start+5501);
+  check(!camera.target && camera.scale===1,'catalog intro did not restore the overview');
+  if (species) {
+    const one=renderer.instances.values().next().value;
+    const two=species.create();
+    FishWorld.remove(one.fish);
+    one.fish.el.remove();
+    renderEmpty();
+    check(!one.canvas.isConnected && !renderer.instances.has(one.fish) && renderer.instances.has(two),
+      'removing one fish disturbed the survivor or retained its canvas');
+  }
   resetScene();
   for (let i = 0; i < 65; i++) {
-    if (species && i % 2) Clownfish.add(fishLayer, decorationBed.habitats,species);
+    if (species && i % 2) species.create();
     else new Sardine(fishLayer);
   }
   renderEmpty();
   check(
     renderer.schoolCanvas?.canvas.isConnected &&
       !renderer.schoolCanvas.canvas.hidden &&
-      renderer.schoolCanvas.cells.size > 0,
+      renderer.stats.cells > 0,
     'dense school did not composite'
   );
-  checkPixels(renderer.schoolCanvas);
+  const school=renderer.schoolCanvas;
+  if (school.dense) {
+    const pixels=school.ctx.getImageData(0,0,renderer.cols,renderer.rows).data;
+    const rect=school.canvas.getBoundingClientRect();
+    check(rect.width===renderer.cols*2 && rect.height===renderer.rows*2,'incorrect dense school cell scale');
+    // Re-render the identical posed scene through the individual-canvas path.
+    // Compare every winner, including its exact floating-point depth and colour.
+    const owners=renderer.owner.slice(), depths=renderer.depth.slice();
+    const oldBatch=renderer.canBatch;
+    renderer.canBatch=()=>false;
+    for (const s of renderer.instances.values()) s.pose.update=()=>{};
+    renderEmpty();
+    renderer.canBatch=oldBatch;
+    for (const s of renderer.instances.values()) delete s.pose.update;
+    check(owners.every((id,k)=>id===renderer.owner[k] && depths[k]===renderer.depth[k]),'batch depth/owner mismatch');
+    for (const s of renderer.instances.values()) for (const [k,[,ink]] of s.cells ?? []) {
+      if (renderer.owner[k]!==s.fish.smallFishId) continue;
+      const rgb=ink.match(/\d+/g).map(Number);
+      check(pixels[k*4+3]===255 && rgb.every((v,c)=>pixels[k*4+c]===v),'incorrect dense cell');
+    }
+    for(let k=0;k<renderer.owner.length;k++)
+      check((pixels[k*4+3]===255)===(renderer.owner[k]>=0),'incorrect school coverage');
+  } else checkPixels(school);
   resetScene();
   renderEmpty();
   check(!renderer.schoolCanvas, 'shared school surface retained after reset');
   if (species) {
-    for (const species of Clownfish.species.filter(s=>s.key==='emperor-angelfish')) Clownfish.add(fishLayer, decorationBed.habitats, species);
+    const siblings=[new Blacktip(fishLayer,decorationBed.habitats),new Porcupinefish(fishLayer,decorationBed.habitats)];
     renderEmpty();
-    check(
-      renderer.instances.size === 0 && Clownfish.school.every((f) => !f.el.classList.contains('l2-visual')),
-      'siblings with shared behavior must keep their original visuals'
-    );
+    check(siblings.every(f=>renderer.instances.get(f)?.profile.shape.key===f.speciesKey),
+      'independent species registration');
   }
   document.body.append(gallery);
   return results;

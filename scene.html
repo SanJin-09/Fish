@@ -376,6 +376,9 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 <script src="/entities/fish-canvas.js"></script>
 <script src="/entities/parametric-fish.js"></script>
 <script src="/entities/tang-shapes.js"></script>
+<script src="/entities/reef-fish-shapes.js"></script>
+<script src="/entities/ocean-fish-shapes.js"></script>
+<script src="/entities/blacktip-porcupine-shapes.js"></script>
 <script src="/entities/fish-ascii.js"></script>
 <script src="/entities/scene-batch.js"></script>
 <script src="/entities/fish-world.js"></script>
@@ -668,27 +671,22 @@ window.addEventListener('pointercancel',endStroke);
 paintSurface.addEventListener('pointerleave',() => { circle.hidden = true; });
 window.addEventListener('blur',finishBrush);
 
+function catalogFish(key, name, create, species) {
+  return { key, name, species, create, spawn: () => releaseFish(create()) };
+}
+
 const inventory = [
-  { name: '沙丁鱼',
-    spawn: () => releaseFish(new Sardine(fishLayer)) },
-  ...Clownfish.species.map(species => ({
-    name: species.name, species,
-    spawn: () => releaseFish(Clownfish.add(fishLayer, decorationBed.habitats, species)),
-  })),
-  { name: '浪人鲹', glyph: '<O::)==<#', color: '#758792',
-    spawn: () => releaseFish(new Trevally(fishLayer, decorationBed.habitats)) },
-  { name: '康氏马鞭鱼',
-    spawn: () => releaseFish(new Cornetfish(fishLayer, decorationBed.habitats)) },
-  { name: '阿拉巴石斑鱼',
-    spawn: () => releaseFish(new Grouper(fishLayer, decorationBed.habitats)) },
-  { name: '鲯鳅',
-    spawn: () => releaseFish(new MahiMahi(fishLayer, decorationBed.habitats)) },
-  { name: '翻车鱼',
-    spawn: () => releaseFish(new Sunfish(fishLayer, decorationBed.habitats)) },
-  { name: '黑鳍礁鲨',
-    spawn: () => releaseFish(new Blacktip(fishLayer, decorationBed.habitats)) },
-  { name: Porcupinefish.species.name, species: Porcupinefish.species,
-    spawn: () => releaseFish(new Porcupinefish(fishLayer, decorationBed.habitats)) },
+  catalogFish('sardine', '沙丁鱼', () => new Sardine(fishLayer)),
+  ...Clownfish.species.map(species => catalogFish(species.key, species.name,
+    () => Clownfish.add(fishLayer, decorationBed.habitats, species), species)),
+  catalogFish(Trevally.speciesKey, '浪人鲹', () => new Trevally(fishLayer, decorationBed.habitats)),
+  catalogFish(Cornetfish.speciesKey, '康氏马鞭鱼', () => new Cornetfish(fishLayer, decorationBed.habitats)),
+  catalogFish(Grouper.speciesKey, '阿拉巴石斑鱼', () => new Grouper(fishLayer, decorationBed.habitats)),
+  catalogFish(MahiMahi.speciesKey, '鲯鳅', () => new MahiMahi(fishLayer, decorationBed.habitats)),
+  catalogFish(Sunfish.speciesKey, '翻车鱼', () => new Sunfish(fishLayer, decorationBed.habitats)),
+  catalogFish(Blacktip.speciesKey, '黑鳍礁鲨', () => new Blacktip(fishLayer, decorationBed.habitats)),
+  catalogFish(Porcupinefish.species.key, Porcupinefish.species.name,
+    () => new Porcupinefish(fishLayer, decorationBed.habitats), Porcupinefish.species),
 ];
 const items = document.querySelector('#items');
 const spawn = document.querySelector('#spawn');

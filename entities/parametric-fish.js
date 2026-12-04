@@ -172,9 +172,24 @@ const ClownfishShape = {
   projectedArea: [0.068, 0.31]
 };
 
+// Median fins are specified as swept outlines in the local sagittal plane.
+function medianFin(name, root, points, flutter, material = 'fin') {
+  return { name, root: [...root,0], outline: points.map(([x,y])=>[x,y,0]),
+    flutter, material, axis: name === 'tail' ? 'lateral' : 'vertical' };
+}
+
+function pairedFins(name, root, offsets, flutter, material = 'fin') {
+  return [-1, 1].map(side => ({
+    name, material, flutter,
+    root: [root[0], root[1], side * root[2]],
+    outline: offsets.map(([x,y,z]) => [x,y,side*z])
+  }));
+}
+
 class ParametricFish {
   constructor(shape, lod) {
     this.shape = shape;
+    this.lod = lod;
     this.vertices = [];
     this.faces = [];
     this.dorsal = [];
@@ -228,17 +243,64 @@ class ParametricFish {
       );
       tri(a, b, tip, 'fin');
     }
-    for (const { root, outline, flutter, name, material = 'fin', axis } of shape.fans ?? []) {
-      if (lod >= 3 && name !== 'tail' && name !== 'dorsal') continue;
+    for (const { root, outline, flutter, name, material = 'fin', axis, silhouette, strokeDirection, halfThickness, cap } of shape.fans ?? []) {
+      if (lod >= 3 && !silhouette && name !== 'tail' && name !== 'dorsal') continue;
       const [x, y, z] = root,
         hub = add(x, y, z);
+      // A foil's signed distance from its longitudinal hinge is static.
+      // Rotate that lever in the transverse plane when animating the mesh.
+      const rimVertex = (dx,dy,dz) => {
+        const vertex=add(x+dx,y+dy,z+dz,x,flutter,axis==='lateral' ? 1 : 0);
+        if (strokeDirection) this.vertices[vertex][6]=strokeDirection*Math.max(0,dy*strokeDirection);
+        return vertex;
+      };
+      if (cap) {
+        // Clip each triangle in fin-local coordinates so the dark marking
+        // stays at the anatomical tip at every resolution and view angle.
+        const distance = p => p[0]*cap[0]+p[1]*cap[1]+p[2]*cap[2]-cap[3];
+        const rim = outline.map(p => ({point:p, index:rimVertex(...p), d:distance(p)}));
+        const center = {point:[0,0,0], index:hub, d:-cap[3]};
+        for (let i=1; i<rim.length; i++) {
+          const triangle=[center,rim[i-1],rim[i]];
+          const base=[], tip=[];
+          for (let j=0; j<3; j++) {
+            const a=triangle[j], b=triangle[(j+1)%3];
+            (a.d>0 ? tip : base).push(a.index);
+            if ((a.d>0)!==(b.d>0)) {
+              const t=a.d/(a.d-b.d);
+              const k=rimVertex(...a.point.map((v,n)=>v+t*(b.point[n]-v)));
+              tip.push(k); base.push(k);
+            }
+          }
+          for (const [poly,ink] of [[base,material],[tip,'cap']])
+            for(let j=2;j<poly.length;j++) tri(poly[0],poly[j-1],poly[j],ink);
+        }
+        continue;
+      }
+      if (halfThickness) {
+        // Join both skins at a common perimeter. The intermediate ridge gives
+        // a powered foil real thickness when the camera looks along its chord.
+        const rim = outline.map(point=>rimVertex(...point));
+        for (const side of [-1,1]) {
+          const ridge = outline.map(([dx,dy,dz])=>rimVertex(.74*dx,.74*dy,.74*dz+side*halfThickness));
+          const face = (a,b,c,ink)=>side>0 ? tri(a,b,c,ink) : tri(a,c,b,ink);
+          for (let i=0; i<rim.length; i++) {
+            const j=(i+1)%rim.length;
+            face(hub,ridge[i],ridge[j],material);
+            const edge = lod<2 ? 'finRim' : material;
+            face(ridge[i],rim[i],rim[j],edge);
+            face(ridge[i],rim[j],ridge[j],edge);
+          }
+        }
+        continue;
+      }
       let inner, outer;
       for (let i = 0; i < outline.length; i++) {
-        if (lod >= 2 && i % 2 && i < outline.length - 1) continue;
+        if (lod >= 2 && i % 2 && i < outline.length - 1 && !silhouette && !(name === 'tail' && shape.keepTailOutline)) continue;
         const [dx, dy, dz] = outline[i];
-        const nextOuter = add(x + dx, y + dy, z + dz, x, flutter, axis === 'lateral' ? 1 : 0);
+        const nextOuter = rimVertex(dx,dy,dz);
         if (lod < 2) {
-          const nextInner = add(x + 0.82 * dx, y + 0.82 * dy, z + 0.82 * dz, x, flutter, axis === 'lateral' ? 1 : 0);
+          const nextInner = rimVertex(.82*dx,.82*dy,.82*dz);
           if (inner !== undefined) {
             tri(hub, inner, nextInner, material);
             tri(inner, outer, nextOuter, 'finRim');
@@ -250,6 +312,28 @@ class ParametricFish {
         }
         outer = nextOuter;
       }
+    }
+    if (shape.filament) {
+      const tail = shape.fans.find(fin => fin.name === 'tail');
+      let previous;
+      for (const [x,r] of shape.filament) {
+        // Middle caudal rays share the membrane's hinge and lateral beat.
+        const ring = [[r,0],[0,r],[-r,0],[0,-r]].map(([y,z]) =>
+          add(x,y,z,Math.min(x,tail.root[0]),tail.flutter,1));
+        if (previous) {
+          for (let i=0; i<4; i++) {
+            const j=(i+1)%4;
+            tri(previous[i],previous[j],ring[i],'filament');
+            tri(previous[j],ring[j],ring[i],'filament');
+          }
+        } else {
+          tri(ring[0],ring[2],ring[1],'filament');
+          tri(ring[0],ring[3],ring[2],'filament');
+        }
+        previous=ring;
+      }
+      tri(previous[0],previous[1],previous[2],'filament');
+      tri(previous[0],previous[2],previous[3],'filament');
     }
     if (lod <= 2)
       for (const side of [-1, 1]) {
@@ -286,27 +370,40 @@ class ParametricFish {
           if (shape.colors.iris && lod < 2) disc(x,y,z,rx*1.32,ry*1.32,'iris',.0015);
           disc(x, y, z, rx, ry, 'eye',.006);
         }
-        if (shape.operculum && shape.conformDetails) {
+        if ((shape.operculum || shape.gillArcs) && shape.conformDetails) {
           if (lod >= 2) continue;
           // Narrow tapered ribbon following the opercular arc on either cheek.
-          const [a,b,c] = shape.operculum;
-          let prev;
-          for (let j=0; j<=8; j++) {
-            const t=j/8, u=1-t;
-            const x=u*u*a[0]+2*u*t*b[0]+t*t*c[0], y=u*u*a[1]+2*u*t*b[1]+t*t*c[1];
-            const width=.0015+.009*Math.sin(Math.PI*t);
-            const pair=[x-width,x].map(px => add(px,y,skin(px,y,0,.0025)*side));
-            if (prev) {
-              tri(prev[0],prev[1],pair[0],'gill');
-              tri(prev[1],pair[1],pair[0],'gill');
+          for (const [a,b,c] of shape.gillArcs ?? [shape.operculum]) {
+            let prev;
+            for (let j=0; j<=8; j++) {
+              const t=j/8, u=1-t;
+              const x=u*u*a[0]+2*u*t*b[0]+t*t*c[0], y=u*u*a[1]+2*u*t*b[1]+t*t*c[1];
+              const width=.0015+.009*Math.sin(Math.PI*t);
+              const pair=[x-width,x].map(px => add(px,y,skin(px,y,0,.0025)*side));
+              if (prev) {
+                tri(prev[0],prev[1],pair[0],'gill');
+                tri(prev[1],pair[1],pair[0],'gill');
+              }
+              prev=pair;
             }
-            prev=pair;
           }
         } else if (shape.operculum) {
           tri(...shape.operculum.map(([x,y,z]) => add(x,y,z*side)), 'gill');
         }
       }
+    if (shape.morphVertex) {
+      const morphTips = new Map();
+      shape.addDetails?.({sections,lod,add,tri,morphTips});
+      this.morphDelta = new Float32Array(this.vertices.length*3);
+      this.vertices.forEach(([x,y,z],i) => {
+        const [mx,my,mz] = morphTips.get(i) ?? shape.morphVertex(x,y,z);
+        this.morphDelta.set([mx-x,my-y,mz-z],3*i);
+      });
+    }
   }
+  // Partition complete faces, including fins and spines. After deformation
+  // each patch's box encloses its triangle interiors as well as its vertices.
+
   // Spatial coefficients of the travelling wave and its derivative. Per-frame
   // animation needs only sin/cos of the individual phase, even on curved rings.
   static waveBasis(mesh) {
@@ -331,7 +428,7 @@ class FishVisualPose {
   constructor(fish, velocityResponse) {
     this.velocityResponse = velocityResponse;
     this.phase = (fish.id ?? fish.smallFishId) * 2.399963;
-    this.yaw = (fish.facing ?? Math.cos(fish.direction)) >= 0 ? 0 : Math.PI;
+    this.yaw = (fish.facing ?? Math.cos(fish.direction ?? fish.heading)) >= 0 ? 0 : Math.PI;
     this.pitch = this.roll = this.speed = 0;
     this.velocity = { x: 0, y: 0, z: 0 };
     this.angularVelocity = { yaw: 0, pitch: 0, roll: 0 };
@@ -342,14 +439,15 @@ class FishVisualPose {
     const drawY = f.fromY === undefined ? f.y : f.drawY;
     const {x,y,z} = view.swimWorld(drawX,drawY,f.fromX === undefined ? f.z : f.drawZ);
     const continuous = this.previousView === view && Math.abs(drawX-this.previousSwimX) < view.w/2;
-    const rightSpeed=(f.vx ?? Math.cos(f.direction)*f.speed)/view.scale;
+    const heading = f.direction ?? f.heading;
+    const rightSpeed=(f.vx ?? Math.cos(heading)*f.speed)/view.scale;
     let vx = continuous
       ? (x - this.previousX) / dt
       : rightSpeed*view.cosY;
     let vz = continuous ? (z - this.previousZ) / dt : -rightSpeed*view.sinY;
     let vy = continuous
       ? (y - this.previousY) / dt
-      : (-(f.vy ?? Math.sin(f.direction) * f.speed) * TankView.waterHeight) / view.h;
+      : (-(f.vy ?? Math.sin(heading) * f.speed) * TankView.waterHeight) / view.h;
     this.previousX = x;
     this.previousSwimX = drawX;
     this.previousY = y;
@@ -375,7 +473,7 @@ class FishVisualPose {
     this.roll += (Math.max(-0.2, Math.min(0.2, (turn / dt) * 0.075)) - this.roll) * blend;
     this.pitch +=
       ((moving ? Math.max(-0.67, Math.min(0.67, Math.atan2(vy, Math.hypot(vx, vz)))) : 0) - this.pitch) * blend;
-    this.speed += (Math.min(2.4, f.speed / (f.cruise ?? f.traits.cruise)) - this.speed) * blend;
+    this.speed += (Math.min(2.4, f.speed / (f.cruise ?? f.traits.cruise ?? f.constructor.cruise)) - this.speed) * blend;
     this.angularVelocity.yaw = turn / dt;
     this.angularVelocity.pitch = (this.pitch - previousPitch) / dt;
     this.angularVelocity.roll = (this.roll - previousRoll) / dt;

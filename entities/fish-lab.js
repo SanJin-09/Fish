@@ -4,17 +4,18 @@ lab.open = true;
 lab.style.cssText =
   'position:fixed;bottom:8px;left:8px;z-index:10;color:#dbeaef;background:#12232af2;padding:10px;max-height:75vh;overflow:auto;font:13px monospace';
 const requestedKey = new URLSearchParams(location.search).get('fishLab');
-const labSpecies = Clownfish.species.find(s => s.key === requestedKey && fishL2.profiles.has(s.key));
-const labProfile = fishL2.profiles.get(labSpecies?.key ?? 'sardine');
+const labSpecies = inventory.find(item => item.key === requestedKey && fishL2.profiles.has(item.key))
+  ?? inventory.find(item => item.key === 'sardine');
+const labProfile = fishL2.profiles.get(labSpecies.key);
 const labShape = labProfile.shape;
 const summary = document.createElement('summary');
-summary.textContent = (labSpecies?.name ?? '沙丁鱼') + '模型调试';
+summary.textContent = labSpecies.name + '模型调试';
 lab.append(summary);
 for (const key of fishL2.profiles.keys()) {
   if (key === labShape.key) continue;
   const link = document.createElement('a');
   link.href = '?fishLab=' + key;
-  link.textContent = Clownfish.species.find(s => s.key === key)?.name ?? '沙丁鱼';
+  link.textContent = inventory.find(item => item.key === key).name;
   link.style.cssText = 'color:inherit;margin-right:8px';
   lab.append(link);
 }
@@ -24,7 +25,7 @@ const ctl = fishL2.controls;
 function isolate() {
   resetScene();
   FishWorld.camera.restore();
-  const f = labSpecies ? Clownfish.add(fishLayer, decorationBed.habitats, labSpecies) : new Sardine(fishLayer);
+  const f = labSpecies.create();
   ctl.fixed = { x: 0, y: 1.9, z: 0 };
   ctl.manual = { yaw: 0, pitch: 0, roll: 0 };
   return f;
@@ -48,10 +49,15 @@ legacy.className = 'wrapped-sprite';
 legacy.hidden = true;
 legacy.style.cssText = 'position:fixed;pointer-events:none;transform-origin:0 0;z-index:1';
 document.body.append(legacy);
+let referenceAnimations = [];
 button('2D / L2', () => {
   legacy.hidden = !legacy.hidden;
   const fish = Array.from(FishWorld.fish).find((f) => f.speciesKey === labShape.key);
-  if (!legacy.hidden && fish) legacy.replaceChildren(fish.el.firstElementChild.cloneNode(true));
+  if (!legacy.hidden && fish) {
+    legacy.replaceChildren(fish.el.firstElementChild.cloneNode(true));
+    referenceAnimations = legacy.getAnimations({subtree:true}).filter(a=>a instanceof CSSAnimation);
+    for (const animation of referenceAnimations) animation.pause();
+  }
 });
 function alignLegacy() {
   const s = fishL2.instances.values().next().value;
@@ -67,7 +73,12 @@ function alignLegacy() {
       const dx = cp*(Math.cos(p.yaw)*v.cosY-Math.sin(p.yaw)*v.sinY);
       const dy = cp*(Math.sin(p.yaw)*v.cosY+Math.cos(p.yaw)*v.sinY)*v.sinP-Math.sin(p.pitch)*v.cosP;
       legacy.style.setProperty('--fish-pose', 'translate(-50%,-50%) scaleX(' +
-        (dx < 0 ? -1 : 1) + ') rotate(' + Math.atan2(dy,Math.abs(dx)) + 'rad)');
+        (dx < 0 ? -1 : 1) + ') rotate(' + Math.atan2(dy,Math.abs(dx)) + 'rad) scaleX(' +
+        (s.fish.species?.facesLeft || s.fish.tailPhase !== undefined ? -1 : 1) + ')');
+      const swing=Math.sin(p.phase);
+      legacy.style.setProperty('--tail-swing',swing);
+      legacy.firstElementChild.style.setProperty('--fin-swing',swing);
+      for (const animation of referenceAnimations) animation.currentTime=p.phase/(2*Math.PI)*2200;
       legacy.style.setProperty('--water-light',(s.fish.waterLight ?? 100)/100);
       legacy.style.setProperty('--proximity',s.fish.z/Depth.range);
     }
@@ -106,6 +117,13 @@ for (const [key, name, lo, hi] of [
   ['tint', '材质亮度', 0.4, 1.5]
 ])
   slider(name, lo, hi, 0.05, ctl[key] ?? 1, (n) => (ctl[key] = n));
+if (labShape.morphAmount) {
+  slider('膨胀（-1 跟随行为）', -1, 1, .05, -1, n => {
+    ctl.morphOverride=n<0 ? undefined : n;
+    const state=fishL2.instances.values().next().value;
+    if (state && n>=0) state.morph=n;
+  });
+}
 slider('LOD（-1 自动）', -1, 4, 1, -1, (n) => (ctl.lod = n));
 for (const [mode, label] of [
   ['', '像素'],
@@ -148,7 +166,7 @@ for (const [region, label] of [
         ['rim', '带缘']
       ]
     : []),
-  ...Object.entries({palette:'侧纹',tail:'尾鳍',blade:'尾柄刺',pectoral:'胸鳍'}).filter(([key])=>labShape.colors[key])
+  ...Object.entries({cap:'黑色鳍尖',spine:'体刺',palette:'侧纹',tail:'尾鳍',blade:'尾柄刺',pectoral:'胸鳍',stripe:'条纹',mask:'眼带',line:'侧线',scute:'棱鳞',spot:'侧斑',filament:'尾丝',bar:'斑带',sail:'长背鳍',gold:'金色体侧',anal:'臀鳍',mottle:'皮肤云斑',clavus:'舵鳍',lip:'口缘'}).filter(([key])=>labShape.colors[key])
 ]) {
   const row = document.createElement('label'),
     picker = document.createElement('input');

@@ -301,7 +301,7 @@ test('L2 sampling preserves the trajectory, decisions, school membership and RNG
   const { createHash } = require('node:crypto');
   function replay(visual) {
     const { Sardine, add, context, rngState } = scene(900,540,775);
-    for (const file of ['parametric-fish','tang-shapes','fish-ascii']) {
+    for (const file of ['parametric-fish','tang-shapes','reef-fish-shapes', 'ocean-fish-shapes','blacktip-porcupine-shapes','fish-ascii']) {
       vm.runInContext(fs.readFileSync(path.join(__dirname,'../entities',file+'.js'),'utf8'),context);
     }
     const { FishVisualPose, view, renderer } = vm.runInContext(
