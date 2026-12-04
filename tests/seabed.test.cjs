@@ -298,17 +298,34 @@ test('a ridge on the light path occludes the direct beam and reduces ambient sky
   assert(shadow.sky < open.sky && shadow.sky > 0);
 });
 
-test('the Canvas fallback fills the fixed character grid and keeps night shadows visible', () => {
+test('sand pixels tile the viewport at fractional DPR and retain lit relief at night', () => {
   const {Seabed,TankView,BedField,context} = scene();
-  context.innerWidth = 210; context.innerHeight = 132; context.devicePixelRatio = 1;
-  const cells = [];
-  const ctx = {setTransform() {},clearRect() {},fillText(char,x,y) { cells.push([char,x,y]); },
-    fillRect() { assert(this.globalAlpha > 0 && this.fillStyle !== 'rgb(0 0 0)'); }};
+  context.innerWidth = 211; context.innerHeight = 133; context.devicePixelRatio = 1.5;
+  let image, blit;
+  context.document.createElement = () => ({getContext: () => ({
+    createImageData: (w,h) => ({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData(value) { image=value; }
+  })});
+  const ctx = {setTransform() {},clearRect() {},fillText() {assert.fail('sand emitted a glyph');},
+    drawImage(source,x,y,w,h) {
+      assert.equal(this.globalAlpha,1);
+      assert.equal(this.imageSmoothingEnabled,false);
+      blit=[x,y,w,h];
+    }};
   const sand = new Seabed({getContext: () => ctx});
   sand.draw(0,0);
-  assert.equal(cells.length,Math.ceil(210/BedField.cellWidth)*Math.ceil(132/BedField.cellHeight));
-  assert(cells.every(([glyph]) => (BedField.glyphs+BedField.variants).includes(glyph)));
-  assert(new Set(cells.map(([glyph]) => glyph)).size >= 3);
+  const pitch = BedField.pixelSize;
+  assert.equal(pitch,2);
+  const columns=Math.ceil(211/pitch), rows=Math.ceil(133/pitch);
+  assert.deepEqual(blit,[0,0,columns*pitch,rows*pitch]);
+  assert.equal(image.data.length,columns*rows*4);
+  const colors=new Set();
+  for (let i=0;i<image.data.length;i+=4) {
+    assert.equal(image.data[i+3],255);
+    assert(image.data[i+1]>0);
+    colors.add(image.data[i+1]);
+  }
+  assert(colors.size>=3);
   assert(sand.cells[0].fog > sand.cells.at(-1).fog);
   const field = new BedField(TankView.forSize(),[{x:0,y:1,z:0,sx:1,sy:1,sz:1,angle:0}]);
   assert(field.sample(0,0) > field.sample(0,0,field.ground)+.5);
@@ -327,7 +344,7 @@ test('plants, fish and the sampled sand share their world-to-screen transform af
       assert(Math.abs(parseFloat(plant.el.style.left) - root.x) < 1e-8);
       assert(Math.abs(h - parseFloat(plant.el.style.bottom) - root.y) < 1e-8);
       assert(Math.abs(root.y - top.y - 80*view.plantScale) < 1e-8);
-      assert(Math.abs(view.simulationX(root.x,z) - x) < 1e-8);
+      assert(Math.abs(root.x - x) < 1e-8);
       assert(Math.abs(root.x - top.x) < 1e-8);
     }
   }
@@ -335,10 +352,35 @@ test('plants, fish and the sampled sand share their world-to-screen transform af
 
 test('camera depth includes world X as well as Z; moving vertically preserves billboard order', () => {
   const {Depth, TankView} = scene(), view = TankView.forSize(800,600);
-  const far = view.point(100,450,100), near = view.point(700,550,90);
+  const far = view.projectWorld(-10,1,0), near = view.projectWorld(10,1,0);
   assert(Depth.order(near.along) > Depth.order(far.along));
-  assert.equal(near.along, view.point(700,450,90).along);
+  assert.equal(view.point(700,550,90).along, view.point(700,450,90).along);
   assert(Depth.order(near.along) > Depth.order(near.along-.001));
+});
+
+test('the swimming bed reaches every viewport edge and world habitats round-trip after resizing', () => {
+  const {TankView,Depth,DecorationBed,context}=scene();
+  const bed=new DecorationBed();
+  for(const [w,h] of [[1280,720],[390,844],[2400,600]]){
+    context.innerWidth=w;context.innerHeight=h;
+    const view=TankView.forSize(w,h);
+    for(const x of [0,w*.18,w*.5,w*.8,w]){
+      const back=view.point(x,h,0),front=view.point(x,h,Depth.range);
+      assert(Math.abs(back.y)<2 && Math.abs(front.y-h)<2);
+      for(const z of [0,Depth.range*.4,Depth.range]){
+        const p=view.swimWorld(x,.88*h,z), sim=view.simulationAt(p.x,p.y,p.z);
+        assert(Math.hypot(sim.x-x,sim.y-.88*h,sim.z-z)<1e-8);
+        assert(Math.abs(view.projectWorld(p.x,p.y,p.z).x-x)<1e-8);
+      }
+    }
+    bed.clear();
+    const p=view.swimWorld(.9*w,h,.81*Depth.range);
+    assert(bed.plantKelp(p));
+    const [habitat]=bed.habitats,box=habitat.box();
+    assert.equal(habitat.groupCapacity,2);
+    assert(Math.abs(habitat.z-.81*Depth.range)<1e-8);
+    assert(Math.abs((box.left+box.right)/2-.9*w)<1e-8);
+  }
 });
 
 test('dense sprite batches split at interleaved plants and rebuild when a fish crosses them', () => {

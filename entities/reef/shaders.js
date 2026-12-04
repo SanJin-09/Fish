@@ -63,6 +63,7 @@ export const surfaceFragment = `
   #ifdef CORAL
     varying float coralRow;
   #endif
+  uniform bool encodeDepth;
   uniform sampler2D heights;
   uniform vec4 fieldUV;
   uniform vec2 heightScale;
@@ -109,6 +110,11 @@ export const surfaceFragment = `
     return 1.0-obstruction/8.0;
   }
   void main() {
+    if (encodeDepth) {
+      float packedDepth = floor(gl_FragCoord.z*65535.0+0.5);
+      gl_FragColor = vec4(floor(packedDepth/256.0)/255.0,mod(packedDepth,256.0)/255.0,0.0,1.0);
+      return;
+    }
     vec3 p = worldPoint;
     vec3 n = normalize(worldNormal);
     vec3 receiver = p;
@@ -149,6 +155,11 @@ export const surfaceFragment = `
     vec3 ink = sqrt(clamp(exposed,0.0,1.0));
     float luminance = sqrt(dot(exposed,vec3(0.2126,0.7152,0.0722)));
     float density = smoothstep(0.10,0.98,luminance);
+    #ifdef SAND
+      vec3 sand = ink*(0.33 + 0.50*density);
+      gl_FragColor = vec4(floor(sand*63.0+0.5)/63.0,1.0);
+      return;
+    #endif
     float kind = 0.0;
     #ifdef GRASS
       kind = abs(bladeSlope)<0.22 ? 1.0 : (bladeSlope>0.0 ? 2.0 : 3.0);
@@ -173,6 +184,10 @@ export const screenVertex = `
 
 export const asciiFragment = `
   uniform sampler2D field;
+  uniform sampler2D sandField;
+  uniform vec2 sandUVScale;
+  uniform float sandOpacity;
+  uniform bool hasDecor;
   uniform sampler2D atlas;
   uniform vec2 cells;
   uniform float glyphCount;
@@ -183,8 +198,13 @@ export const asciiFragment = `
     return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
   }
   void main() {
+    vec2 sandUV = vec2(screenUV.x,1.0-screenUV.y)*sandUVScale;
+    vec3 sand = texture2D(sandField,vec2(sandUV.x,1.0-sandUV.y)).rgb;
+    vec4 bed = vec4(sand*sandOpacity,sandOpacity);
+    if (!hasDecor) { gl_FragColor = bed; return; }
     vec2 cell = screenUV*cells, index = floor(cell);
     vec4 surface = texture2D(field,(index+0.5)/cells);
+    if (surface.a == 1.0) { gl_FragColor = bed; return; }
     float code = floor(surface.a*255.0+0.5), kind = floor(code/25.0);
     float density = mod(code,25.0)/24.0;
     float glyph = min(glyphCount-1.0,floor(density*glyphCount));
@@ -196,6 +216,6 @@ export const asciiFragment = `
     float stroke = texture2D(atlas,uv).a;
     float wash = 0.13 + 0.25*density + 0.075*(1.0-sunlight);
     float coverage = mix(wash,1.0,stroke);
-    gl_FragColor = vec4(surface.rgb*coverage,coverage);
+    gl_FragColor = vec4(surface.rgb*coverage,coverage) + bed*(1.0-coverage);
   }
 `;

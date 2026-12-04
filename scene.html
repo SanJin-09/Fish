@@ -347,7 +347,7 @@ html[data-water="black"] .water-palette { display: none; }
   <button type="button" class="decor-brush" data-brush="coral">珊瑚丛 · 岩面笔刷</button>
 </section>
 <div id="aquarium-world">
-<canvas id="seabed" aria-label="起伏的字符沙床"></canvas>
+<canvas id="seabed" aria-label="像素沙地与字符装饰物"></canvas>
 <div id="fish" aria-label="游动的鱼"></div>
 </div>
 <div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
@@ -415,7 +415,7 @@ const bedCanvas = document.querySelector('#seabed');
 import('/entities/reef/renderer.js').then(({ ReefRenderer }) => {
   seabed = new ReefRenderer(bedCanvas,decorationBed);
 }).catch(error => {
-  console.warn('三维海床加载失败，已使用二维字符沙床。', error);
+  console.warn('三维海床加载失败，已使用 Canvas 像素沙床。', error);
   // A canvas which has acquired WebGL cannot also supply a 2D context.
   const fallback = bedCanvas.cloneNode(false);
   bedCanvas.replaceWith(fallback);

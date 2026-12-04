@@ -32,10 +32,10 @@ class Seabed {
     }
   }
 
-  static lighting(field,p) {
+  static lighting(field,p,normalField = field.heights) {
     const {x,y,z} = p, sun = BedField.sun;
-    const dx = (field.sample(x+field.dx,z)-field.sample(x-field.dx,z))/(2*field.dx);
-    const dz = (field.sample(x,z+field.dz)-field.sample(x,z-field.dz))/(2*field.dz);
+    const dx = (field.sample(x+field.dx,z,normalField)-field.sample(x-field.dx,z,normalField))/(2*field.dx);
+    const dz = (field.sample(x,z+field.dz,normalField)-field.sample(x,z-field.dz,normalField))/(2*field.dz);
     const diffuse = Math.max(0,(sun[1]-dx*sun[0]-dz*sun[2])/Math.hypot(1,dx,dz));
     const horizontal = Math.hypot(sun[0],sun[2]), tangent = sun[1]/horizontal;
     let horizon = -1;
@@ -75,19 +75,45 @@ class Seabed {
     this.ctx.textAlign = 'center';
     const far = view.cy*view.cosP/(view.scale*view.sinP);
     const near = (view.cy-view.h)*view.cosP/(view.scale*view.sinP);
+    const sample = (sx,sy,surface) => {
+      const p = Seabed.hit(view,field,sx,sy,surface);
+      if (!p) return;
+      const eyeDepth = -(p.x*view.sinY+p.z*view.cosY)*view.cosP-p.y*view.sinP;
+      const fog = BedField.fog*Seabed.smooth(near,far,eyeDepth);
+      const qx = p.x-p.y*BedField.sun[0]/BedField.sun[1], qz = p.z-p.y*BedField.sun[2]/BedField.sun[1];
+      return {eyeDepth,sx,sy,qx,qz,fog,rock:surface!==field.ground && p.y-field.sample(p.x,p.z,field.ground)>.025,
+        ...Seabed.lighting(field,p,surface)};
+    };
+    this.sampleSurface = sample;
+    this.rebuildSand();
     this.cells = [];
+    this.sceneDepth=new Float32Array(this.cols*this.rows).fill(Infinity);
     for (let j=0; j<this.rows; j++) {
       for (let i=0; i<this.cols; i++) {
         const sx = (i+.5)*this.cellW, sy = (j+.5)*this.cellH;
-        const p = Seabed.hit(view,field,sx,sy);
-        if (!p) continue;
-        const eyeDepth = -(p.x*view.sinY+p.z*view.cosY)*view.cosP-p.y*view.sinP;
-        const fog = BedField.fog*Seabed.smooth(near,far,eyeDepth);
-        const rock = p.y-field.sample(p.x,p.z,field.ground) > .025;
-        const qx = p.x-p.y*BedField.sun[0]/BedField.sun[1];
-        const qz = p.z-p.y*BedField.sun[2]/BedField.sun[1];
-        this.cells.push({index:j*this.cols+i,eyeDepth,sx,sy,qx,qz,fog,rock,...Seabed.lighting(field,p)});
+        const cell = sample(sx,sy,field.heights);
+        if (cell) {
+          cell.index=j*this.cols+i;
+          this.cells.push(cell);
+        }
       }
+    }
+  }
+
+  rebuildSand() {
+    const pitch = BedField.pixelSize;
+    const columns = Math.ceil(this.view.w/pitch), rows = Math.ceil(this.view.h/pitch);
+    this.sandCanvas ??= document.createElement('canvas');
+    this.sandCanvas.width = columns;
+    this.sandCanvas.height = rows;
+    this.sandContext = this.sandCanvas.getContext('2d');
+    this.sandImage = this.sandContext.createImageData(columns,rows);
+    this.sandCells = [];
+    for (let j=0; j<rows; j++) for (let i=0; i<columns; i++) {
+      const cell = this.sampleSurface((i+.5)*pitch,(j+.5)*pitch,this.field.ground);
+      if (!cell) continue;
+      cell.index = j*columns+i;
+      this.sandCells.push(cell);
     }
   }
 
@@ -167,9 +193,8 @@ class Seabed {
 
   draw(now, sunlight) {
     const view = TankView.forSize(), ratio = Math.min(2,devicePixelRatio || 1);
-    if (view !== this.view || ratio !== this.ratio) this.rebuild(view,ratio);
+    if (view !== this.view || ratio !== this.ratio || this.version !== this.bed.version) this.rebuild(view,ratio);
     else if (now < this.due && sunlight === this.sunlight) return;
-    else if (this.version !== this.bed.version) this.rebuild(view,ratio);
     this.sunlight = sunlight;
     this.due = now+250;
     const ambient = BedField.nightAmbient+.10*sunlight, exposure = 1.85-.85*sunlight;
@@ -180,31 +205,52 @@ class Seabed {
     const time = now*.001, ctx = this.ctx;
     const decorations = this.decorationCells(time);
     ctx.clearRect(0,0,view.w,view.h);
-    for (let i=0; i<this.cells.length; i++) {
-      const cell = this.cells[i], item = decorations.get(cell.index);
-      const visible = item && item.depth < cell.eyeDepth;
-      const material = visible ? item.material : cell.rock ? stone : sand;
-      const {qx,qz,fog,sx,sy} = cell;
-      const waves = Math.sin(1.8*qx+.8*qz+time*.27+.72*Math.sin(qz-time*.12))+Math.sin(1.9*qz-.52*qx-time*.21);
-      const caustic = Math.max(0,1-Math.abs(waves))**5;
-      const direct = (visible ? .24+.7*cell.direct : cell.direct)*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
-      const fill=visible && item===this.coralCells.get(cell.index) ? .10+.24*sunlight : 0;
-      const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct+fill));
-      if (visible && item.glow) for (let k=0;k<3;k++) lit[k]+=item.glow*ReefKelp.glowColor[k];
-      const litLuma = .2126*lit[0]+.7152*lit[1]+.0722*lit[2];
-      const desaturate = .52*fog/BedField.fog;
-      const rgb = lit.map((v,k) => exposure*(fog*water[k]+(1-fog)*(v+(litLuma-v)*desaturate)));
-      const lum = Math.sqrt(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]);
-      const density = Seabed.smooth(.10,.98,lum);
-      const rank = Math.min(BedField.glyphs.length-1,Math.floor(density*BedField.glyphs.length));
-      const hash = Math.imul(i+1,0x85ebca6b) >>> 0;
-      const variant = hash/4294967296 < .025 && ((Math.floor(time*.65+hash%31)+i)&1);
-      ctx.fillStyle = 'rgb('+rgb.map(v => Math.round(255*Math.sqrt(Math.min(1,v)))).join(' ')+')';
-      ctx.globalAlpha = .13+.25*density+.075*(1-sunlight);
-      ctx.fillRect(sx-this.cellW/2,sy-this.cellH/2,this.cellW,this.cellH);
-      ctx.globalAlpha = 1;
-      const ramp = visible ? item.ramp : variant ? BedField.variants : BedField.glyphs;
-      ctx.fillText(ramp[rank],sx,sy);
+    for (const layer of [this.sandCells,this.cells]) {
+      const terrain = layer === this.sandCells;
+      ctx.globalAlpha = terrain && document.documentElement?.dataset.water === 'color' ? .78 : 1;
+      for (let i=0; i<layer.length; i++) {
+        const cell = layer[i], item = terrain ? null : decorations.get(cell.index);
+        const visible = item && item.depth < cell.eyeDepth;
+        if (!terrain) {
+          this.sceneDepth[cell.index]=visible ? item.depth : cell.eyeDepth;
+          if (!visible && !cell.rock) continue;
+        }
+        const material = visible ? item.material : cell.rock ? stone : sand;
+        const {qx,qz,fog,sx,sy} = cell;
+        const waves = Math.sin(1.8*qx+.8*qz+time*.27+.72*Math.sin(qz-time*.12))+Math.sin(1.9*qz-.52*qx-time*.21);
+        const caustic = Math.max(0,1-Math.abs(waves))**5;
+        const direct = (visible ? .24+.7*cell.direct : cell.direct)*(1+TankView.detailStrength*(1-fog)*sunlight*caustic);
+        const fill=visible && item===this.coralCells.get(cell.index) ? .10+.24*sunlight : 0;
+        const lit = material.map((albedo,k) => albedo*(sky[k]*ambient*cell.sky+beam[k]*direct+fill));
+        if (visible && item.glow) for (let k=0;k<3;k++) lit[k]+=item.glow*ReefKelp.glowColor[k];
+        const litLuma = .2126*lit[0]+.7152*lit[1]+.0722*lit[2];
+        const desaturate = .52*fog/BedField.fog;
+        const rgb = lit.map((v,k) => exposure*(fog*water[k]+(1-fog)*(v+(litLuma-v)*desaturate)));
+        const lum = Math.sqrt(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]);
+        const density = Seabed.smooth(.10,.98,lum);
+        if (terrain) {
+          const gain = .33+.50*density;
+          const offset = cell.index*4, data = this.sandImage.data;
+          for (let k=0;k<3;k++) data[offset+k]=Math.round(63*gain*Math.sqrt(Math.min(1,rgb[k])))*255/63;
+          data[offset+3]=255;
+          continue;
+        }
+        const rank = Math.min(BedField.glyphs.length-1,Math.floor(density*BedField.glyphs.length));
+        const hash = Math.imul(i+1,0x85ebca6b) >>> 0;
+        const variant = hash/4294967296 < .025 && ((Math.floor(time*.65+hash%31)+i)&1);
+        ctx.fillStyle = 'rgb('+rgb.map(v => Math.round(255*Math.sqrt(Math.min(1,v)))).join(' ')+')';
+        ctx.globalAlpha = .13+.25*density+.075*(1-sunlight);
+        ctx.fillRect(sx-this.cellW/2,sy-this.cellH/2,this.cellW,this.cellH);
+        ctx.globalAlpha = 1;
+        const ramp = visible ? item.ramp : variant ? BedField.variants : BedField.glyphs;
+        ctx.fillText(ramp[rank],sx,sy);
+      }
+      if (terrain) {
+        this.sandContext.putImageData(this.sandImage,0,0);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(this.sandCanvas,0,0,this.sandCanvas.width*BedField.pixelSize,this.sandCanvas.height*BedField.pixelSize);
+      }
     }
   }
+  depthAt(x,y){return this.sceneDepth[Math.floor(y/this.cellH)*this.cols+Math.floor(x/this.cellW)] ?? Infinity;}
 }

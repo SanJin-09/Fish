@@ -146,8 +146,9 @@ export class ReefRenderer {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     });
+    this.sandTarget = this.target.clone();
     this.light = {
-      sunlight: {value: 1}, time: {value: 0},
+      encodeDepth: {value: false}, sunlight: {value: 1}, time: {value: 0},
       rockTint: {value: new THREE.Vector3(...BedField.rockTint)},
       depthRange: {value: new THREE.Vector2()}, heights: {value: null},
       fieldUV: {value: new THREE.Vector4()}, heightScale: {value: new THREE.Vector2()},
@@ -157,7 +158,8 @@ export class ReefRenderer {
     const surface = {
       uniforms: this.light, vertexShader: surfaceVertex, fragmentShader: surfaceFragment,
     };
-    this.floor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial(surface));
+    this.floor = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({...surface, defines:{SAND:1}}));
+    this.floor.layers.enable(1);
     this.scene.add(this.floor);
     this.rockMaterial = new THREE.ShaderMaterial({...surface, defines: {ROCK: 1}});
     this.rockGeometry = rockGeometry();
@@ -180,6 +182,8 @@ export class ReefRenderer {
     this.kelpMaterial=new THREE.ShaderMaterial({...surface,defines:{KELP:1},side:THREE.DoubleSide,vertexColors:true});
     this.screenUniforms = {
       field: {value: this.target.texture}, time: this.light.time, sunlight: this.light.sunlight,
+      sandField: {value: this.sandTarget.texture}, sandUVScale: {value: new THREE.Vector2()},
+      sandOpacity: {value:1}, hasDecor: {value:false},
       cells: {value: new THREE.Vector2()}, atlas: {value: glyphAtlas()}, glyphCount: {value: glyphs.length},
     };
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
@@ -197,6 +201,12 @@ export class ReefRenderer {
     this.renderer.setSize(w,h,false);
     const columns = Math.ceil(w/BedField.cellWidth), rows = Math.ceil(h/BedField.cellHeight);
     this.target.setSize(columns,rows);
+    const pitch = BedField.pixelSize;
+    this.sandTarget.setSize(Math.ceil(w/pitch),Math.ceil(h/pitch));
+    this.screenUniforms.sandUVScale.value.set(w/(this.sandTarget.width*pitch),h/(this.sandTarget.height*pitch));
+    this.depthBytes=new Uint8Array(columns*rows*4);
+    this.eyeOffset=this.camera.near-this.camera.position.length();
+    this.depthReady=false;
     this.screenUniforms.cells.value.set(columns,rows);
     const reach = this.camera.position.length();
     this.light.depthRange.value.set(reach-(h-cy)*cosP/(scale*sinP),reach+cy*cosP/(scale*sinP));
@@ -246,7 +256,8 @@ export class ReefRenderer {
     const view = TankView.forSize();
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     if (view !== this.view || ratio !== this.ratio) this.fit(view, ratio);
-    else if (now < this.due && this.light.sunlight.value === sunlight) return;
+    else if (now < this.due && this.light.sunlight.value === sunlight &&
+      (this.depthReady || !window.fishL2?.hasFish())) return;
     if (this.version !== this.bed.version) {
       this.field.setRocks(this.bed.rocks);
       this.syncRocks();
@@ -285,10 +296,53 @@ export class ReefRenderer {
     this.light.time.value = now*.001;
     const renderer = this.renderer;
     renderer.setRenderTarget(this.target);
+    // Reuse the existing geometry, render target and animated vertex shaders.
+    // Creating additional Three.js resources would consume the global RNG for UUIDs.
+    const needDepth=window.fishL2?.hasFish();
+    const moving=this.bed.tufts.length || this.bed.kelps.length;
+    const changed=this.depthRocks!==this.version || this.depthCorals!==this.coralVersion ||
+      this.depthGrass!==this.grassVersion || this.depthKelp!==this.kelpVersion;
+    if(needDepth && (!this.depthReady || moving || changed)){
+      this.light.encodeDepth.value=true;
+      renderer.clear();
+      renderer.render(this.scene,this.camera);
+      renderer.readRenderTargetPixels(this.target,0,0,this.target.width,this.target.height,this.depthBytes);
+      this.light.encodeDepth.value=false;
+      this.depthReady=true;
+      this.depthRocks=this.version;this.depthCorals=this.coralVersion;
+      this.depthGrass=this.grassVersion;this.depthKelp=this.kelpVersion;
+    }else if(!needDepth)this.depthReady=false;
+    const hasDecor = !!(this.outcrops || this.grass || this.coral || this.kelp);
+    if (hasDecor) {
+      renderer.clear();
+      renderer.render(this.scene, this.camera);
+    }
+    this.screenUniforms.hasDecor.value = hasDecor;
+    this.screenUniforms.sandOpacity.value = document.documentElement.dataset.water === 'color' ? .78 : 1;
+    // Pad only the last terrain row and column. The character and depth
+    // passes retain their original camera frustum and non-square grid.
+    const cam = this.camera, right = cam.right, bottom = cam.bottom;
+    cam.right += (this.sandTarget.width*BedField.pixelSize-view.w)/view.scale;
+    cam.bottom -= (this.sandTarget.height*BedField.pixelSize-view.h)/view.scale;
+    cam.updateProjectionMatrix();
+    cam.layers.set(1);
+    renderer.setRenderTarget(this.sandTarget);
     renderer.clear();
-    renderer.render(this.scene, this.camera);
+    renderer.render(this.scene,cam);
+    cam.layers.set(0);
+    cam.right = right;
+    cam.bottom = bottom;
+    cam.updateProjectionMatrix();
     renderer.setRenderTarget(null);
     renderer.clear();
     renderer.render(this.screen, this.camera);
+  }
+
+  depthAt(x,y){
+    if(!this.depthReady)return Infinity;
+    const w=this.target.width,h=this.target.height;
+    const i=4*((h-1-Math.floor(y*h/this.view.h))*w+Math.floor(x*w/this.view.w));
+    if(!this.depthBytes[i+3])return Infinity;
+    return this.eyeOffset+(this.depthBytes[i]*256+this.depthBytes[i+1])*(this.camera.far-this.camera.near)/65535;
   }
 }

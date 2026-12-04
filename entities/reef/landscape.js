@@ -123,8 +123,7 @@ class DecorationBed {
     if (rockGap<ReefKelp.radius) return false;
     const plant=new ReefKelp(p);
     this.kelps.push(plant);
-    if (Math.abs(p.x)<=TankView.width/2 && Math.abs(p.z)<=TankView.depth/2)
-      this.habitats.push(plant.habitat());
+    this.habitats.push(plant.habitat());
     this.kelpVersion++;
     return true;
   }
@@ -145,6 +144,7 @@ class BedField {
   static nightAmbient = .20;
   static cellWidth = 7;
   static cellHeight = 11;
+  static get pixelSize() { return 2; } // CSS pixels per terrain or L2 fish sample
   static glyphs = ' .:-=+oxO%#@';
   static variants = " ',~==cx0%#@";
   static sun = [-.72,.24,-.65].map(v => v/Math.hypot(.72,.24,.65));

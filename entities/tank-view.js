@@ -25,9 +25,11 @@ class TankView {
     this.scale = TankView.framingZoom * Math.min(1.16 * w / spanX, 1.18 * h / (spanY + freeboard));
     this.cx = w / 2;
     this.cy = h * .48 + this.scale * freeboard * .38;
-    this.pixelsPerX = this.scale * this.cosY * TankView.width / w;
+    this.pixelsPerX = 1;
     this.pixelsPerY = this.scale * this.cosP * TankView.waterHeight / h;
     this.plantScale = Math.min(1, this.scale / 74);
+    this.edgeColumns = Math.max(1,Math.ceil(w/8));
+    this.swimEdges = new Array(this.edgeColumns+1);
   }
 
   // Right and up are orthonormal in camera space. With zero roll,
@@ -38,8 +40,9 @@ class TankView {
       y: this.cy + this.scale * (along * this.sinP - height * this.cosP), along };
   }
 
+  get cameraReach() { return Math.hypot(this.w, this.h)/(this.scale*this.sinP) + 30; }
   configureCamera(camera) {
-    const reach = Math.hypot(this.w, this.h)/(this.scale*this.sinP) + 30;
+    const reach = this.cameraReach;
     camera.position.set(this.sinY*this.cosP, this.sinP, this.cosY*this.cosP).multiplyScalar(reach);
     camera.lookAt(0, 0, 0);
     camera.left = -this.cx/this.scale;
@@ -91,25 +94,62 @@ class TankView {
     return { x: right*this.cosY + along*this.sinY, z: -right*this.sinY + along*this.cosY };
   }
 
+  // The swim volume spans the bed between the top and bottom camera rays.
+  // Intersect the displaced bed so a near-bottom fish at the front edge is
+  // still in frame. Cache the two boundaries, not a second terrain mesh.
+  edgeAlong(column) {
+    if (this.swimEdges[column]) return this.swimEdges[column];
+    const sx = column*this.w/this.edgeColumns;
+    const right = (sx-this.cx)/this.scale;
+    const relief = Math.abs(TankView.reliefScale)*(Math.SQRT2*Math.abs(TankView.duneAmplitude)
+      + .16*Math.abs(TankView.detailStrength));
+    const intersect = sy => {
+      const flat = (sy-this.cy)/(this.scale*this.sinP);
+      let lo=flat-relief*this.cosP/this.sinP, hi=2*flat-lo;
+      for (let i=0;i<16;i++) {
+        const a=(lo+hi)/2;
+        const bed=TankView.bedHeight(right*this.cosY+a*this.sinY,-right*this.sinY+a*this.cosY);
+        if ((a-flat)*this.sinP < bed*this.cosP) lo=a;
+        else hi=a;
+      }
+      return (lo+hi)/2;
+    };
+    return this.swimEdges[column]=[intersect(0),intersect(this.h)];
+  }
+
+  swimSpan(x) {
+    const u=Math.max(0,Math.min(1,x/this.w))*this.edgeColumns;
+    const i=Math.min(this.edgeColumns-1,Math.floor(u)), t=u-i;
+    const [far,near]=this.edgeAlong(i), [nextFar,nextNear]=this.edgeAlong(i+1);
+    return {far:far+(nextFar-far)*t, near:near+(nextNear-near)*t};
+  }
+
+  swimWorld(x,y,z) {
+    const right=(x-this.cx)/this.scale, {far,near}=this.swimSpan(x);
+    const along=far+(near-far)*z/Depth.range;
+    const wx=right*this.cosY+along*this.sinY, wz=-right*this.sinY+along*this.cosY;
+    return {x:wx, y:TankView.bedHeight(wx,wz)+(1-y/this.h)*TankView.waterHeight, z:wz};
+  }
+
+  simulationAt(wx,wy,wz) {
+    const x=this.cx+this.scale*(wx*this.cosY-wz*this.sinY);
+    const {far,near}=this.swimSpan(x), along=wx*this.sinY+wz*this.cosY;
+    return {x,y:this.h*(1-(wy-TankView.bedHeight(wx,wz))/TankView.waterHeight),
+      z:Depth.range*(along-far)/(near-far)};
+  }
+
   ground(u, v) {
-    const x = (u - .5) * TankView.width, z = (v - .5) * TankView.depth;
-    return this.projectWorld(x, TankView.bedHeight(x,z), z);
+    return this.point(u*this.w,this.h,v*Depth.range);
   }
 
   // Adapter for existing fish behaviour: x wraps, y runs down from the water
   // surface, and simulation z runs from zero to Depth.range.
   point(x, y, z) {
-    const base = this.ground(x / this.w, z / Depth.range);
-    base.y -= (this.h - y) * this.pixelsPerY;
-    return base;
+    const p=this.swimWorld(x,y,z);
+    return this.projectWorld(p.x,p.y,p.z);
   }
 
   groundAtScreenX(screenX, z) {
-    return this.ground(this.simulationX(screenX,z) / this.w, z / Depth.range);
-  }
-
-  simulationX(screenX, z) {
-    const wz = (z / Depth.range - .5) * TankView.depth;
-    return this.w * (.5 + ((screenX - this.cx) / this.scale + wz * this.sinY) / (this.cosY * TankView.width));
+    return this.point(screenX,this.h,z);
   }
 }

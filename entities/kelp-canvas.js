@@ -182,8 +182,7 @@ class ReefKelp {
     for(const f of fish) {
       let gain=0;
       if(lights.length) {
-        const x=(f.x/view.w-.5)*TankView.width, z=(Depth.zOf(f)/Depth.range-.5)*TankView.depth;
-        const y=TankView.bedHeight(x,z)+(1-f.y/view.h)*TankView.waterHeight;
+        const {x,y,z}=view.swimWorld(f.drawX??f.x,f.drawY??f.y,Depth.zOf(f));
         for(const light of lights) {
           const d2=(x-light.x)**2+(y-light.y)**2+(z-light.z)**2;
           if(d2<4) gain=Math.max(gain,light.gain*(1-d2/4));
@@ -195,10 +194,19 @@ class ReefKelp {
 
   habitat() {
     const plant=this;
-    return {groupCapacity:2,z:(plant.z/TankView.depth+.5)*Depth.range,box(){
-      const view=TankView.forSize(), x=(plant.x/TankView.width+.5)*view.w;
-      const width=2*plant.radius*view.w/TankView.width, height=plant.count*plant.step*view.h/TankView.waterHeight;
-      return {left:x-width/2,right:x+width/2,top:view.h-height,bottom:view.h,width,height};
-    }};
+    let lastView, anchor, box;
+    function sync() {
+      const view=TankView.forSize();
+      if (view===lastView) return;
+      lastView=view;
+      anchor=view.simulationAt(plant.x,plant.y,plant.z);
+      const width=2*plant.radius*view.scale, height=plant.count*plant.step*view.h/TankView.waterHeight;
+      box={left:anchor.x-width/2,right:anchor.x+width/2,top:anchor.y-height,bottom:anchor.y,width,height};
+    }
+    return {
+      get groupCapacity(){sync();return anchor.x>=0 && anchor.x<=lastView.w && anchor.z>=0 && anchor.z<=Depth.range ? 2 : 0;},
+      get z(){sync();return anchor.z;},
+      box(){sync();return box;}
+    };
   }
 }
