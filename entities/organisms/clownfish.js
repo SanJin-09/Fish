@@ -226,7 +226,9 @@ class Clownfish {
     this.y = Math.max(minY, Math.min(maxY, this.y));
 
     this.spacingSuspended = FishTraits.spacingTrapped(this, innerWidth, minY, maxY);
-    const escape = SmallFish.schoolEscape(this, innerWidth, now, minY, maxY);
+    const frightened = now < this.dragFleeUntil;
+    const escape = frightened ? [Math.cos(this.frightHeading), Math.sin(this.frightHeading)]
+      : SmallFish.schoolEscape(this, innerWidth, now, minY, maxY);
     this.remaining -= dt;
     if (!escape && !this.group.destination && this.remaining <= 0) {
       this.resting = !this.resting;
@@ -256,7 +258,7 @@ class Clownfish {
       dy = escape[1] * this.traits.cruise;
     }
     if (this.spacingSuspended) [dx, dy] = [this.facing || 1, 0];
-    if (now < this.escapeUntil) [dx, dy] = [this.pushX, this.pushY];
+    if (!frightened && now < this.escapeUntil) [dx, dy] = [this.pushX, this.pushY];
     const drifting = !this.spacingSuspended && !escape && this.resting && !this.crowded && !(now < this.escapeUntil);
     if (drifting) {
       dx = this.vx;
@@ -271,7 +273,7 @@ class Clownfish {
       dx = distance * Math.cos(heading);
       dy = distance * Math.sin(heading);
     }
-    const cruise = migrating ? this.traits.migrationSpeed : this.traits.cruise;
+    const cruise = migrating || frightened ? this.traits.migrationSpeed : this.traits.cruise;
     const targetSpeed = this.spacingSuspended ? this.traits.migrationSpeed : drifting ? cruise * FishTraits.pauseSpeedRatio : Math.min(cruise, distance * 2.5);
     this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-this.traits.speedResponse * dt));
     const fraction = distance > 0 ? this.speed * dt / distance : 0;

@@ -77,7 +77,7 @@ class Grouper extends Blacktip {
       if (!trip.chasing && Depth.distance(this, trip) < .5 * U) this.excursion = null;
       return;
     }
-    if (now < this.challengeUntil || now < this.frightUntil) return;
+    if (now < this.challengeUntil || now < this.frightUntil || now < this.dragFleeUntil) return;
     for (const other of FishWorld.around(this, 7 * U)) {
       if (other === this || !other.traits.tags.includes('medium-fish')) continue;
       const peer = other instanceof Grouper;

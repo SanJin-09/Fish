@@ -159,6 +159,12 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 .wrapped-sprite { position: absolute; }
 .wrapped-sprite > * { top: 0; }
 .wrapped-sprite > :is(.medium-fish, .large-fish, [data-species]) { transform: var(--fish-pose); }
+.dragging-fish { cursor: grabbing; user-select: none; }
+.held-fish:not(.l2-visual) > :first-child { animation: held-wriggle 142ms ease-in-out infinite; }
+@keyframes held-wriggle {
+  0%, 100% { transform: var(--fish-pose) rotate(-12deg); }
+  50% { transform: var(--fish-pose) rotate(12deg); }
+}
 .wrapped-sprite > :first-child { left: 0; }
 .wrapped-sprite > :nth-child(2):not(.fish-canvas) { left: -100vw; }
 .wrapped-sprite > :nth-child(3) { left: 100vw; }
@@ -364,7 +370,7 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
   <button type="button" id="finish-brush">完成</button>
 </div>
 <div id="aquarium-clock" title="水族箱时间 · 现实一小时为游戏一天"></div>
-<div id="hint">点击鱼聚焦 · 右键或 Esc 退出观察 · 双击空白处全屏</div>
+<div id="hint">点击鱼聚焦 · 全景中长按左键拖鱼 · 右键或 Esc 退出观察 · 双击空白处全屏</div>
 
 <script src="/entities/depth.js"></script>
 <script src="/entities/tank-view.js"></script>
@@ -372,6 +378,7 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 <script src="/entities/kelp-canvas.js"></script>
 <script src="/entities/seabed.js"></script>
 <script src="/entities/aquarium-camera.js"></script>
+<script src="/entities/fish-drag.js"></script>
 <script src="/entities/fish-traits.js"></script>
 <script src="/entities/fish-canvas.js"></script>
 <script src="/entities/parametric-fish.js"></script>
@@ -571,6 +578,7 @@ function bindHoldToAdd(button, add) {
 
 const fishLayer = document.querySelector('#fish');
 FishWorld.camera = new AquariumCamera(document.querySelector('#aquarium-world'));
+FishWorld.drag = new FishDrag(FishWorld.camera);
 function releaseFish(fish) {
   finishBrush();
   // Claim the presentation before the first paint of a catalog introduction.
@@ -718,7 +726,7 @@ for (const item of inventory) {
 bindHoldToAdd(spawn, () => selected.spawn());
 document.querySelector('#reset-weed').addEventListener('click', resetScene);
 document.addEventListener('click', event => {
-  if (event.button !== 0 || event.detail === 0 || event.target.closest('#toolbar, .item-catalog, #lighting, #distance-inspector, #fish-lab, #paint-surface, #brush-tools')) return;
+  if (event.button !== 0 || event.detail === 0 || event.target.closest(FishDrag.controls)) return;
   const camera = FishWorld.camera;
   const fish = camera.fishAt(event.clientX, event.clientY);
   if (fish) {
@@ -729,7 +737,7 @@ document.addEventListener('click', event => {
   SmallFish.repel(point.x, point.y, 96);
 });
 document.addEventListener('dblclick', event => {
-  if (FishWorld.camera.observing || event.target.closest('#toolbar, .item-catalog, #lighting, #distance-inspector, #fish-lab, #paint-surface, #brush-tools')) return;
+  if (FishWorld.camera.observing || event.target.closest(FishDrag.controls)) return;
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });

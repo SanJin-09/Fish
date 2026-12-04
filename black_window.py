@@ -20,6 +20,7 @@ ASSETS = {
         'vendor/three-r180/three.core.min.js',
         'entities/distance-inspector.js',
         'entities/aquarium-camera.js',
+        'entities/fish-drag.js',
         'entities/fish-traits.js',
         'entities/fish-world.js',
         'entities/fish-canvas.js',

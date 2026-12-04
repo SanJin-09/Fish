@@ -142,6 +142,10 @@ function send(method, params = {}, sessionId) {
     });
     return;
   }
+  if (process.argv.includes('--drag-check')) {
+    await require('./fish-drag-browser.cjs')({c,ev,wait});
+    return;
+  }
   if (process.argv.includes('--ocean-replay')) {
     const result=await ev('('+require('./ocean-browser-replay.cjs').toString()+')('+process.argv.includes('--legacy')+')');
     console.log(JSON.stringify(result));

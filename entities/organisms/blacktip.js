@@ -170,9 +170,10 @@ class Blacktip {
     }
   }
 
-  turnAway(angle) {
+  turnAway(angle, now, fleeSeconds = 0) {
     this.course = this.cruiseHeading = this.heading = angle;
-    this.decision = 3;
+    this.decision = Math.max(3, fleeSeconds);
+    if (fleeSeconds) this.charge = 0;
     this.target = null;
     this.pause = 0;
     this.render();
@@ -218,7 +219,7 @@ class Blacktip {
     this.heading = this.cruiseCourse();
     if (this.target && (this.charge <= 0 || this.target.remaining <= 0)) this.target = null;
     if (this.target) this.heading = this.target.heading;
-    const frightened = now < this.frightUntil;
+    const frightened = now < this.frightUntil || now < this.dragFleeUntil;
     if (frightened) this.heading = this.frightHeading;
     else if (this.excursion) this.heading = this.excursionHeading();
     const chasing = !frightened && this.excursion?.chasing;
@@ -272,6 +273,7 @@ class Blacktip {
       const hitX = this.blocked(nx, y), hitY = this.blocked(x, ny);
       if (hitX || !hitY) this.heading = Math.PI - this.heading;
       if (hitY) this.heading = -this.heading;
+      if (now < this.dragFleeUntil) this.frightHeading = this.heading;
       this.course = this.heading;
       this.cruiseHeading = this.constructor.cruisingHeading(this.course);
       this.pushX = this.pushY = 0;

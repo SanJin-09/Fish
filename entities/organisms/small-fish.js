@@ -7,7 +7,7 @@ class SmallFish {
     const now = performance.now();
     const candidates = source ? FishWorld.around(source, radius, x, y) : FishWorld.fish;
     for (const fish of candidates) {
-      if (fish === source || (source && fish.traits.immuneToPuffer)) continue;
+      if (fish === source || fish === FishWorld.heldFish || (source && fish.traits.immuneToPuffer)) continue;
       const dx = source ? wrappedDelta(fish.x - x) : fish.screenX - x;
       const dy = (source ? fish.y : fish.screenY) - y;
       const distance = Math.hypot(dx, dy, source ? Depth.dz(source, fish) : 0);

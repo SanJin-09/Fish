@@ -63,13 +63,13 @@ class Sardine {
     }
   }
 
-  scatter(dx, dy, dz = 0) {
+  scatter(dx, dy, dz = 0, duration = .8 + Math.random() * .4) {
     const oldGroup = this.group;
     oldGroup.delete(this);
     if (oldGroup.mergeLeader === this) delete oldGroup.mergeLeader;
     this.group = new Set([this]);
-    this.fleeTime = .8 + Math.random() * .4;
-    this.regroupTime = 2;
+    this.fleeTime = duration;
+    this.regroupTime = Math.max(2, duration);
     this.fleeX = dx;
     this.fleeY = dy;
     this.fleeZ = this.z + dz * this.cruise * this.fleeTime;
@@ -381,7 +381,8 @@ class Sardine {
   }
 
   update(dt, now, others, box = this.bounds()) {
-    this.fleeTime = Math.max(0, this.fleeTime - dt);
+    this.fleeTime = this.dragFleeUntil ? Math.max(0,(this.dragFleeUntil-now)/1000) : Math.max(0, this.fleeTime - dt);
+    if (this.dragFleeUntil && !this.fleeTime) this.dragFleeUntil = 0;
     this.regroupTime = Math.max(0, this.regroupTime - dt);
     const fleeing = this.fleeTime > 0;
     if (!this.senses || this.id % 4 === Sardine.phase) {
@@ -461,6 +462,7 @@ class Sardine {
       Sardine.buildGrid(school, width, Sardine.phase === 0);
       const simulationTime = now - Sardine.accumulator * 1000;
       for (const fish of school) {
+        if (fish === FishWorld.heldFish) continue;
         fish.update(Sardine.fixedDt, simulationTime, fish.neighbors(), fish.bounds(width, height));
       }
     }

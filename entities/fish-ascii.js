@@ -783,7 +783,8 @@ class FishAsciiRenderer {
       const cadence = shape.idleFrequency === undefined
         ? shape.frequency * (.2 + .8*p.speed)
         : shape.idleFrequency + (shape.frequency-shape.idleFrequency)*p.speed;
-      p.phase += 2*Math.PI*cadence*ctl.frequency*(ctl.paused ? ctl.step || 0 : dt);
+      const held = FishWorld.heldFish === f;
+      p.phase += 2*Math.PI*(held ? 7 : cadence)*ctl.frequency*(ctl.paused ? ctl.step || 0 : dt);
       const centre = v.projectWorld(p.x, p.y, p.z),
         px = centre.x * cam.scale + cam.x,
         baseY = centre.y * cam.scale + cam.y;
@@ -812,19 +813,44 @@ class FishAsciiRenderer {
       );
 
       let start = performance.now();
+      // Apply the struggle only to this rendering pose, leaving steering and the
+      // smoothed orientation available for a continuous release.
+      const pose = held ? Object.assign(s.gripPose ??= {}, p, {
+        yaw: p.yaw + .19*Math.sin(p.phase), roll: p.roll + .22*Math.cos(p.phase), speed: 1.5
+      }) : p;
       const mesh = models[s.lod],
-        xyz = this.transform(mesh, p, s.lod, s),
+        xyz = this.transform(mesh, pose, s.lod, s),
         length = scale / (v.scale * cam.scale);
       // A pinned lab pose is an explicit world coordinate (also used to probe
       // depth). Free-swimming fish keep their simulated position and velocity.
+      let alongLift=0;
       if (ctl.fixed) s.lift=0;
-      else {
+      else if (held) {
+        // A held centre follows the pointer ray. Moving up that ray changes
+        // its footprint, so check the sand again at each proposed position.
+        // At the near boundary only vertical clearance is still available.
+        const span=v.swimSpan(f.drawX ?? f.x);
+        const room=Math.max(0,span.near-centre.along);
+        const probe=Object.assign(s.gripOrigin ??= {},p);
+        let rise=0;
+        for(let i=0;i<4;i++) {
+          const needed=this.groundLift(reef.field,mesh,xyz,probe,length);
+          if(needed<=.00001) break;
+          rise+=needed;
+          alongLift=Math.min(room,rise*v.cosP/v.sinP);
+          probe.x=p.x+alongLift*v.sinY;
+          probe.z=p.z+alongLift*v.cosY;
+          probe.y=p.y+rise;
+        }
+        s.lift=rise+this.groundLift(reef.field,mesh,xyz,probe,length);
+      } else {
         const required=this.groundLift(reef.field,mesh,xyz,p,length);
         const elapsed=ctl.paused ? ctl.step || 0 : dt;
         s.lift=Math.max(required,(s.lift || 0)*Math.exp(-8*elapsed));
       }
       s.worldY=p.y+s.lift;
-      s.liftPixels=s.lift*v.cosP*v.scale;
+      s.gripAlong=alongLift;
+      s.liftPixels=(s.lift*v.cosP-alongLift*v.sinP)*v.scale;
       const py=baseY-s.liftPixels*cam.scale;
       if (py+scale<0 || py-scale>v.h) {
         s.canvas.hidden=true;
@@ -842,7 +868,7 @@ class FishAsciiRenderer {
       }
       stats.deform += performance.now() - start;
       start = performance.now();
-      s.depth = -centre.along * v.cosP - s.worldY * v.sinP;
+      s.depth = -(centre.along+alongLift) * v.cosP - s.worldY * v.sinP;
       if (s.lod >= 3 && !ctl.inspect) this.stamp(s, xyz, mesh, px, py, scale, length, reef, group?.pixels);
       else this.raster(s, xyz, mesh, px, py, scale, length, s.depth, reef, false, group?.pixels);
       stats.raster += performance.now() - start;

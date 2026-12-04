@@ -36,7 +36,7 @@ class FishCanvas {
   }
 
   static prepare(fish) {
-    if (!this.active || fish.art) return;
+    if (!this.active || fish.art || fish === FishWorld.heldFish) return;
     const key = fish.speciesKey + (fish.inflatedUntil ? '-inflated' : '');
     let art = this.atlas.get(key);
     if (!art) {

@@ -113,7 +113,8 @@ class Porcupinefish {
     const threat = this.nearest(this.x, this.y);
     const trapped = threat.gap < 0 && FishTraits.spacingTrapped(this, innerWidth, minY, maxY);
     if (threat.gap >= 0) this.avoidZ = 0;
-    const avoiding = !trapped && threat.gap < 0;
+    const frightened = now < this.dragFleeUntil;
+    const avoiding = (!trapped && threat.gap < 0) || frightened;
     const unsafePerch = this.target && (!this.habitats.includes(this.target.cluster) ||
       this.nearest(this.target.x, this.target.y, Depth.zOf(this.target.cluster)).gap < 0);
     if (avoiding || unsafePerch) {
@@ -141,7 +142,7 @@ class Porcupinefish {
     if (avoiding) {
       // Near a wall, choose a reachable escape heading, including tangential paths.
       let best = -Infinity;
-      const away = Math.atan2(threat.dy, threat.dx);
+      const away = threat.gap < 0 ? Math.atan2(threat.dy, threat.dx) : this.frightHeading;
       for (let i = 0; i < 8; i++) {
         const direction = away + i * Math.PI / 4;
         const x = this.x + 16 * Math.cos(direction);

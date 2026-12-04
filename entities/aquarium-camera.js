@@ -21,6 +21,7 @@ class AquariumCamera {
   }
 
   focus(fish, observing = true) {
+    FishWorld.drag?.finish();
     if (observing && this.observing && this.target === fish) return;
     if (this.target) this.target.inSpotlight = false;
     this.target = fish;

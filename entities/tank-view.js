@@ -152,4 +152,20 @@ class TankView {
   groundAtScreenX(screenX, z) {
     return this.point(screenX,this.h,z);
   }
+
+  // Drag along the swim layer at the animal's original height above the bed.
+  // Beyond the near/far edge, use the remaining water column at that depth.
+  swimAtScreen(screenX, screenY, swimY) {
+    const x = Math.max(0, Math.min(this.w - .001, screenX));
+    const y = Math.max(0, Math.min(this.h, swimY));
+    let far = 0, near = Depth.range;
+    for (let i=0; i<18; i++) {
+      const mid = (far+near)/2;
+      if (this.point(x,y,mid).y < screenY) far = mid;
+      else near = mid;
+    }
+    const z = (far+near)/2;
+    const height = y + (screenY-this.point(x,y,z).y)/this.pixelsPerY;
+    return {x, y:Math.max(0,Math.min(this.h,height)), z};
+  }
 }

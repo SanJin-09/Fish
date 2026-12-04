@@ -82,6 +82,7 @@ class FishWorld {
   }
 
   static remove(fish) {
+    if (FishWorld.drag?.pending?.fish === fish) FishWorld.drag.finish();
     FishWorld.fish.delete(fish);
     FishWorld.unindex(fish);
     if (!FishWorld.fish.size) {
@@ -119,7 +120,7 @@ class FishWorld {
       }
       if (Sardine.school.length) Sardine.step(now);
       for (const fish of FishWorld.fish) {
-        if (fish.constructor.usesSeparationGrid) continue;
+        if (fish.constructor.usesSeparationGrid || fish === FishWorld.heldFish) continue;
         if (now >= fish.nextTick) {
           const x = fish.x, y = fish.y, z = Depth.zOf(fish);
           fish.crossing = null;
