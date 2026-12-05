@@ -82,6 +82,11 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 #brush-tools output { min-width: 5ch; }
 #brush-status:not(:empty) { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
   padding: 4px 10px; border-radius: 6px; background: #102129ed; color: #ffcfb8; }
+@media (max-height:420px){#brush-tools{bottom:4px;box-sizing:border-box}}
+#brush-status{pointer-events:none}
+#coral-options:not([hidden]) { display: inline-flex; gap: 4px; align-items:center; }
+#coral-settings section { position:absolute;bottom:100%;right:0;width:max-content;background:#14232e;color:white;padding:12px;display:grid;gap:8px; }
+#brush-tools {width:max-content;max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
 #brush-tools button, .decor-brush { cursor: pointer; padding: 6px 9px; border-radius: 8px;
   color: #d9edf3; background: #253e49; border: 1px solid #658492; }
 .decor-brush { margin: 0; width: 100%; }
@@ -363,6 +368,17 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 <div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
 <div id="brush-tools" hidden role="group" aria-label="装饰物笔刷">
   <span id="brush-kind"></span>
+  <span id="coral-options" hidden>
+    <select aria-label="珊瑚形态" id="coral-species"></select>
+    <select aria-label="珊瑚编辑" id="coral-tool"><option value="plant">种植</option><option value="erase">修整</option><option value="group">切换群落生长</option></select>
+    <button id="coral-undo" type="button">撤销</button><button id="coral-redo" type="button">重做</button>
+    <details id="coral-settings"><summary>生长与存档</summary><section>
+      <label><input id="coral-enabled" type="checkbox" checked> 自然生长</label>
+      <label>生长速度 <select id="coral-speed"><option>0</option><option>0.5</option><option selected>1</option><option>4</option></select> ×</label>
+      <label>修整冷却 <input type="number" id="coral-cooldown" value="60" min="0" max="1440"> 模拟分钟</label>
+      <button type="button" id="coral-save">导出珊瑚与支撑岩石</button><label>载入珊瑚 <input type="file" id="coral-load" accept=".json"></label>
+    </section></details>
+  </span>
   <span id="brush-status" role="status"></span>
   <label for="brush-size">笔刷直径</label>
   <input id="brush-size" type="range" min="24" max="160" step="4" value="64">
@@ -607,7 +623,9 @@ let brushKind = 'rock';
 document.querySelector('#decor-catalog').addEventListener('click', event => {
   const button = event.target.closest('[data-brush]');
   if (!button) return;
+  finishBrush();
   brushKind = button.dataset.brush;
+  document.querySelector('#coral-options').hidden=brushKind!=='coral';
   document.querySelector('#brush-kind').textContent = {rock:'岩石',grass:'海草丛',kelp:'巨型海带',coral:'珊瑚丛'}[brushKind];
   brushStatus.textContent = brushKind === 'coral' && !decorationBed.rocks.length ? '需要裸露岩面' : '';
   document.querySelector('#decor-catalog').hidePopover();
@@ -615,6 +633,7 @@ document.querySelector('#decor-catalog').addEventListener('click', event => {
   brushSize.focus();
 });
 function finishBrush() {
+  window.coralEditor?.brush.end();
   if (stroke && paintSurface.hasPointerCapture(stroke.id)) paintSurface.releasePointerCapture(stroke.id);
   stroke = null;
   paintSurface.hidden = brushTools.hidden = circle.hidden = true;
@@ -654,12 +673,17 @@ paintSurface.addEventListener('pointerdown',event => {
   moveCircle(event);
   paintSurface.setPointerCapture(event.pointerId);
   stroke = {id:event.pointerId,x:event.clientX,y:event.clientY};
-  stampAt(stroke.x,stroke.y);
+  if(brushKind==='coral')window.coralEditor?.brush.start(stroke.x,stroke.y,performance.now());
+  else stampAt(stroke.x,stroke.y);
 });
 function extendStroke(event) {
   if (!event.isPrimary) return;
   moveCircle(event);
   if (stroke?.id !== event.pointerId) return;
+  if(brushKind==='coral'){
+    if(event.type==='pointermove' && !(event.buttons&1)){endStroke(event);return;}
+    window.coralEditor?.brush.move(event.clientX,event.clientY);return;
+  }
   const dx = event.clientX-stroke.x, dy = event.clientY-stroke.y;
   const distance = Math.hypot(dx,dy), step = Math.max(8,brushSize.valueAsNumber*.35);
   for (let n=1; n<=Math.floor(distance/step); n++) {
@@ -672,14 +696,23 @@ paintSurface.addEventListener('pointermove',extendStroke);
 paintSurface.addEventListener('pointerup',event => {
   if (stroke?.id !== event.pointerId) return;
   extendStroke(event);
+  window.coralEditor?.brush.end();
   stroke = null;
 });
 function endStroke(event) {
-  if (stroke?.id === event.pointerId) stroke = null;
+  if (stroke?.id === event.pointerId){window.coralEditor?.brush.end();stroke=null;}
   circle.hidden = true;
 }
 window.addEventListener('pointerup',endStroke);
 window.addEventListener('pointercancel',endStroke);
+paintSurface.addEventListener('lostpointercapture',event=>{
+  // The browser can release capture before a mousemove with the button still
+  // down. Keep the same transaction; actual release/cancel has its own handler.
+  if(brushKind==='coral' && stroke?.id===event.pointerId && (event.buttons&1) && !paintSurface.hidden){
+    try{paintSurface.setPointerCapture(event.pointerId);return;}catch{}
+  }
+  endStroke(event);
+});
 paintSurface.addEventListener('pointerleave',() => { circle.hidden = true; });
 window.addEventListener('blur',finishBrush);
 
@@ -745,6 +778,9 @@ document.addEventListener('dblclick', event => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });
+const coralButton=document.querySelector('[data-brush=coral]');
+coralButton.disabled=true;
+import('/entities/reef/corals/editor.mjs').then(({install})=>{install();coralButton.disabled=false;});
 if (new URLSearchParams(location.search).has('coralLab')) {
   import('/entities/reef/corals/preview.mjs');
 } else if (new URLSearchParams(location.search).has('reefLab')) {

@@ -1,3 +1,4 @@
+import {CoralBatches} from './corals/batches.mjs';
 import * as THREE from '../../vendor/three-r180/three.module.min.js';
 import { surfaceVertex, surfaceFragment, screenVertex, asciiFragment } from './shaders.js';
 
@@ -203,6 +204,7 @@ export class ReefRenderer {
       return {x:hit.point.x,y:hit.point.y,z:hit.point.z,up};
     };
     this.coralMaterial = new THREE.ShaderMaterial({...surface,defines:{CORAL:1},vertexColors:true});
+    this.colonyBatches=new CoralBatches(this.scene,this.coralMaterial);
     this.grassMaterial = new THREE.ShaderMaterial({...surface,defines:{GRASS:1},side:THREE.DoubleSide});
     this.light.kelpNight={value:0};
     this.light.kelpGlowColor={value:new THREE.Vector3(...ReefKelp.glowColor)};
@@ -339,7 +341,7 @@ export class ReefRenderer {
         this.scene.remove(this.coral);
         this.coral.geometry.dispose();
       }
-      const classic=this.bed.corals;
+      const classic=this.bed.colonySystem?.legacy()||this.bed.corals;
       this.coral=classic.length ? coralMesh(classic,this.coralMaterial) : null;
       if (this.coral) this.scene.add(this.coral);
       this.coralVersion=this.bed.coralVersion;
@@ -353,6 +355,7 @@ export class ReefRenderer {
       if(this.kelp) this.scene.add(this.kelp);
       this.kelpVersion=this.bed.kelpVersion;
     }
+    if(this.bed.colonySystem)this.colonyBatches.update(this.bed.colonySystem,view.scale*zoom);
     if(this.grass) {
       const lod=this.lab?.lod??ReefModels.leafLod(this.grass.maxLeafArea,view.scale*zoom,this.grass.lod);
       const high=ReefModels.leaf.indices.length, low=ReefModels.shortLeaf.indices.length;
@@ -399,7 +402,7 @@ export class ReefRenderer {
       this.depthRocks=this.version;this.depthCorals=this.coralVersion;
       this.depthGrass=this.grassVersion;this.depthKelp=this.kelpVersion;
     }else if(!needDepth)this.depthReady=false;
-    const hasDecor = !!(this.outcrops || this.grass || this.coral || this.kelp);
+    const hasDecor = !!(this.outcrops || this.grass || this.coral || this.kelp || this.colonyBatches.entries.size);
     // All four brush families share the opaque surface pass with the sand.
     // The character comparison in the lab retains its separate receiver.
     const combined=fine;

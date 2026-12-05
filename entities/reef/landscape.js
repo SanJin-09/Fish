@@ -18,6 +18,7 @@ class DecorationBed {
   }
 
   clear() {
+    this.colonySystem?.reset();
     this.kelps.length = this.habitats.length = 0;
     this.kelpVersion++;
     this.corals.length = 0;
