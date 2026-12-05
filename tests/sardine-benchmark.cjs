@@ -119,6 +119,10 @@ function send(method, params = {}, sessionId) {
   if (process.argv.includes('--legacy') && !process.argv.includes('--replay') && !process.argv.includes('--ocean-replay') && !process.argv.includes('--predator-replay')) {
     await ev('fishL2.profiles.delete('+speciesKey+')');
   }
+  if (process.argv.includes('--coral-library')) {
+    await require('./coral-library-gallery.cjs')(ev,c,wait,port);
+    return;
+  }
   if (process.argv.includes('--reef-pixels')) {
     await require('./reef-pixel-check.cjs')(ev,c,wait,port);
     return;

@@ -745,7 +745,9 @@ document.addEventListener('dblclick', event => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });
-if (new URLSearchParams(location.search).has('reefLab')) {
+if (new URLSearchParams(location.search).has('coralLab')) {
+  import('/entities/reef/corals/preview.mjs');
+} else if (new URLSearchParams(location.search).has('reefLab')) {
   const script=document.createElement('script');
   script.src='/entities/reef/decoration-lab.js';
   document.body.append(script);

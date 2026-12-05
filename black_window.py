@@ -55,6 +55,10 @@ ASSETS = {
     )
 }
 
+# Coral assets, colony simulation and the optional inspector share the local resource map.
+for module in (ROOT / 'entities/reef/corals').glob('*.mjs'):
+    ASSETS['/' + module.relative_to(ROOT).as_posix()] = (module, 'text/javascript; charset=utf-8')
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
