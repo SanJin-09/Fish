@@ -1,5 +1,5 @@
 // Executed in a real browser by sardine-benchmark.cjs --verify.
-module.exports = function verifyAquarium() {
+module.exports = function verifyAquarium(allColonies=false) {
   const check = (ok, message) => {
     if (!ok) throw Error(message);
   };
@@ -287,6 +287,7 @@ module.exports = function verifyAquarium() {
   reefs.forEach((reef, i) => (results[names[i] + ' grass'] = testObstruction(reef, old[i], next[i], 'grass')));
   decorationBed.placeRock({ x: 2, z: 0 });
   old = reefs.map(depths);
+  reefs.forEach((reef,i)=>(results[names[i]+' rock']=testObstruction(reef,next[i],old[i],'rock')));
   const rock = decorationBed.rocks[0],
     center = v.projectWorld(rock.x, rock.y + rock.sy, rock.z);
   for (let i = 0; i < 12 && !decorationBed.corals.length; i++)
@@ -294,6 +295,19 @@ module.exports = function verifyAquarium() {
   check(decorationBed.corals.length, 'coral placement failed');
   next = reefs.map(depths);
   reefs.forEach((reef, i) => (results[names[i] + ' coral'] = testObstruction(reef, old[i], next[i], 'coral')));
+  if(allColonies){
+    const placed=decorationBed.corals[0];
+    for(const type of CoralColony.types){
+      const sample=CoralColony.grow(rock,placed,type,placed.radius,Math.PI*placed.radius**3*type.aspect);
+      decorationBed.corals.splice(0,decorationBed.corals.length,sample);decorationBed.coralVersion++;
+      next=reefs.map(depths);
+      reefs.forEach((reef,i)=>results[names[i]+' '+type.id]=testObstruction(reef,old[i],next[i],type.id));
+    }
+    const planted=decorationBed.plantKelp({x:0,z:7});
+    check(planted,'no kelp anchor');
+    old=reefs.map(depths);
+    reefs.forEach((reef,i)=>results[names[i]+' kelp']=testObstruction(reef,next[i],old[i],'kelp'));
+  }
   ctl.fixed = { x: 0, y: 10, z: 0 };
   render();
   ctl.magnify=1;

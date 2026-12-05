@@ -8,7 +8,7 @@ function scene() {
   const context = vm.createContext({innerWidth: 800, innerHeight: 600, document: {
     createElement: () => ({style: {setProperty() {}}, offsetWidth: 20, offsetHeight: 80})
   }});
-  const files = ['depth', 'tank-view', 'reef/landscape', 'kelp-canvas', 'fish-shadows', 'seabed', 'organisms/decoration'];
+  const files = ['depth', 'tank-view', 'reef/landscape', 'reef/decoration-models', 'reef/decoration-canvas', 'kelp-canvas', 'fish-shadows', 'seabed', 'organisms/decoration'];
   const source = files.map(f => fs.readFileSync(path.join(__dirname, '../entities', f + '.js'), 'utf8')).join('\n');
   return {...vm.runInContext(source + '\n({Depth, TankView, Seabed, BedField, Decoration, DecorationBed})', context), context};
 }
@@ -326,7 +326,7 @@ test('sand pixels tile the viewport at fractional DPR and retain lit relief at n
     colors.add(image.data[i+1]);
   }
   assert(colors.size>=3);
-  assert(sand.cells[0].fog > sand.cells.at(-1).fog);
+  assert(sand.sandCells[0].fog > sand.sandCells.at(-1).fog);
   const caster = {x:105,y:100,z:90,bodyLength:38,el:{style:{}}};
   context.FishWorld={fish:new Set(), minuteOfDay:720};
   sand.due=0; sand.draw(0,1);
@@ -439,5 +439,36 @@ test('sand clearance includes every touched cell corner across tile seams and ig
       for(let i=Math.max(0,Math.floor(x));i<=Math.min(field.cols-1,Math.ceil(x+w));i++)
         highest=Math.max(highest,field.ground[j*field.cols+i]);
     assert.equal(field.groundCeiling(...xs,...zs),highest);
+  }
+});
+
+test('kelp and every coral have sealed oriented components at both geometric LODs',()=>{
+  const {context}=scene();
+  const models=vm.runInContext(`(()=>{
+    Math.random=()=>.42;
+    const p={x:0,y:0,z:0},k=new ReefKelp(p),other=new ReefKelp(p);
+    if(k.indices!==other.indices || k.coarseIndices!==other.coarseIndices)throw Error('unshared topology');
+    const triangles=indices=>Array.from({length:indices.length/3},(_,i)=>indices.slice(3*i,3*i+3).map(j=>k.vertices[j]));
+    return [[triangles(k.indices),triangles(k.coarseIndices)],...CoralColony.types.map(type=>{
+      const c=CoralColony.grow({},p,type,1,4);
+      return [c.faces,c.coarseFaces];
+    })];
+  })()`,context);
+  for(const pair of models){
+    assert(pair[1].length<pair[0].length);
+    for(const mesh of pair){
+      const vertices=new Map(),edges=new Map();
+      function id(p){if(!vertices.has(p))vertices.set(p,vertices.size);return vertices.get(p);}
+      for(const [a,b,c] of mesh){
+        const u=[b.x-a.x,b.y-a.y,b.z-a.z],v=[c.x-a.x,c.y-a.y,c.z-a.z];
+        assert(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-10);
+        const tri=[id(a),id(b),id(c)];
+        for(let i=0;i<3;i++){
+          const s=tri[i],t=tri[(i+1)%3],key=Math.min(s,t)+','+Math.max(s,t);
+          const list=edges.get(key)??[];list.push(Math.sign(t-s));edges.set(key,list);
+        }
+      }
+      for(const directions of edges.values())assert(directions.length===2 && directions[0]===-directions[1]);
+    }
   }
 });

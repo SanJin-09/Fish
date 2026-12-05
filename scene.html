@@ -65,7 +65,7 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 #toolbar #black-backdrop[aria-pressed="true"] { background: #060606; border-color: #d9e4e8; }
 #aquarium-world { position: absolute; inset: 0; transform-origin: 0 0; isolation: isolate; z-index: 0; }
 .scene-batch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#seabed { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#seabed { image-rendering: pixelated; transform-origin: 0 0; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #fish.focusing > .wrapped-sprite { transform-origin: 0 0; zoom: var(--fish-zoom); scale: var(--inverse-zoom); }
 #toolbar, .item-catalog { font: 13px/1.5 "Courier New", monospace; color: #c6d9ce; }
 #toolbar { position: fixed; inset: 12px 12px auto auto; z-index: 4; display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 14px; max-width: calc(100vw - 24px); }
@@ -356,8 +356,8 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
   <button type="button" class="decor-brush" data-brush="kelp">巨型海带 · 笔刷添加</button>
   <button type="button" class="decor-brush" data-brush="coral">珊瑚丛 · 岩面笔刷</button>
 </section>
+<canvas id="seabed" aria-label="海床、岩石、海草与珊瑚"></canvas>
 <div id="aquarium-world">
-<canvas id="seabed" aria-label="像素沙地与字符装饰物"></canvas>
 <div id="fish" aria-label="游动的鱼"></div>
 </div>
 <div id="paint-surface" hidden><span id="brush-circle" hidden></span></div>
@@ -376,6 +376,8 @@ html.black-backdrop body::before, html.black-backdrop #seabed { visibility: hidd
 <script src="/entities/tank-view.js"></script>
 <script src="/entities/fish-shadows.js"></script>
 <script src="/entities/reef/landscape.js"></script>
+<script src="/entities/reef/decoration-models.js"></script>
+<script src="/entities/reef/decoration-canvas.js"></script>
 <script src="/entities/kelp-canvas.js"></script>
 <script src="/entities/seabed.js"></script>
 <script src="/entities/aquarium-camera.js"></script>
@@ -743,6 +745,11 @@ document.addEventListener('dblclick', event => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   else document.exitFullscreen().catch(() => {});
 });
+if (new URLSearchParams(location.search).has('reefLab')) {
+  const script=document.createElement('script');
+  script.src='/entities/reef/decoration-lab.js';
+  document.body.append(script);
+}
 if (new URLSearchParams(location.search).has('fishLab')) {
   const script=document.createElement('script');
   script.src='/entities/fish-lab.js';

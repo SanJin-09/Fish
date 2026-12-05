@@ -369,23 +369,26 @@ class CoralColony {
     }
   }
 
-  static grow(rock,p,type,radius,volume) {
+  static grow(rock,p,type,radius,volume,reference=false) {
     const mesh=new CoralGeometry(p,radius,type);
+    mesh.reference=reference;
     mesh[type.id]();
-    return {x:p.x,y:p.y,z:p.z,rock,radius,volume,type,faces:mesh.faces};
+    return {x:p.x,y:p.y,z:p.z,rock,radius,volume,type,faces:mesh.faces,coarseFaces:mesh.coarseFaces};
   }
 }
 
 // Mesh profiles use horizontal units of colony radius and vertical units of
 // colony height. The same coloured triangles drive the GPU and Canvas paths.
 class CoralGeometry {
-  constructor(p,radius,type) {
+  constructor(p,radius,type,random=Math.random) {
+    this.random=random;
     this.p=p;
     this.radius=radius;
     this.height=radius*type.aspect;
-    this.color=type.color.map(c=>c*(.92+.12*Math.random()));
-    this.rotation=Math.random()*2*Math.PI;
+    this.color=type.color.map(c=>c*(.92+.12*this.random()));
+    this.rotation=this.random()*2*Math.PI;
     this.faces=[];
+    this.coarseFaces=[];
   }
 
   point(x,y,z) {
@@ -401,24 +404,34 @@ class CoralGeometry {
   }
 
   join(lower,upper,light) {
-    for (let i=0;i<lower.length;i++) {
-      const j=(i+1)%lower.length;
-      const shade=typeof light==='function' ? light(i) : light;
-      const color=this.color.map(c=>c*shade);
-      this.faces.push([lower[i],upper[i],lower[j],color],[lower[j],upper[i],upper[j],color]);
+    for(const [faces,stride] of [[this.faces,1],[this.coarseFaces,2]]) {
+      for(let i=0;i<lower.length;i+=stride) {
+        const j=i+stride<lower.length ? i+stride : 0;
+        const shade=typeof light==='function' ? light(i) : light;
+        const color=this.color.map(c=>c*shade);
+        faces.push([lower[i],upper[i],lower[j],color],[lower[j],upper[i],upper[j],color]);
+      }
     }
   }
 
-  cap(ring,centre,light) {
+  cap(ring,centre,light,bottom=false) {
+    if(bottom && this.reference)return;
     const color=this.color.map(c=>c*light);
-    for (let i=0;i<ring.length;i++) this.faces.push([ring[i],centre,ring[(i+1)%ring.length],color]);
+    for(const [faces,stride] of [[this.faces,1],[this.coarseFaces,2]]) {
+      for(let i=0;i<ring.length;i+=stride) {
+        const j=i+stride<ring.length ? i+stride : 0;
+        faces.push(bottom ? [ring[j],centre,ring[i],color] : [ring[i],centre,ring[j],color]);
+      }
+    }
   }
 
   staghorn() {
     const shoot=(from,angle,reach,rise,width,tip,light)=>{
       const [x,y,z]=from, end=[x+reach*Math.cos(angle),y+rise,z+reach*Math.sin(angle)];
       const top=this.ring(...end,tip,7);
-      this.join(this.ring(x,y,z,width,7),top,light);
+      const base=this.ring(x,y,z,width,7);
+      this.cap(base,this.point(x,y,z),light*.8,true);
+      this.join(base,top,light);
       this.cap(top,this.point(...end),light*1.15);
       return end;
     };
@@ -427,10 +440,10 @@ class CoralGeometry {
     const axis=-TankView.yaw*Math.PI/180+.48*Math.sin(this.rotation);
     for (const side of [0,Math.PI]) {
       const a=axis+side;
-      const elbow=shoot(fork,a,.37,.20+.07*Math.random(),.16,.13,.94);
-      const joint=shoot(elbow,a,.32,.14+.09*Math.random(),.14,.11,1);
-      shoot(elbow,a+Math.PI-.55,.14,.35+.16*Math.random(),.105,.055,1.22);
-      shoot(joint,a+.32,.19,.28+.10*Math.random(),.11,.06,1.23);
+      const elbow=shoot(fork,a,.37,.20+.07*this.random(),.16,.13,.94);
+      const joint=shoot(elbow,a,.32,.14+.09*this.random(),.14,.11,1);
+      shoot(elbow,a+Math.PI-.55,.14,.35+.16*this.random(),.105,.055,1.22);
+      shoot(joint,a+.32,.19,.28+.10*this.random(),.11,.06,1.23);
     }
     shoot(fork,axis+Math.PI/2,.29,.41,.115,.065,1.06);
   }
@@ -438,6 +451,7 @@ class CoralGeometry {
   brain() {
     const n=36, layers=12;
     let lower=this.ring(0,-.16,0,.47,n);
+    this.cap(lower,this.point(0,-.16,0),.65,true);
     // Meandering ridges run across the dome in continuous object space.
     const groove=(x,y,z)=>Math.cos(15*x+2.7*Math.sin(3.7*z+1.8*y)+1.3*Math.sin(5*y-2*z)+this.rotation);
     for (let j=0;j<layers;j++) {
@@ -457,13 +471,14 @@ class CoralGeometry {
       const x=side*Math.cos(axis), z=side*Math.sin(axis);
       const depth=side===0 ? -.24 : .13;
       const dx=depth*Math.sin(axis), dz=-depth*Math.cos(axis);
-      const h=side===0 ? 1 : (side===1 ? .47 : .68)+.11*Math.random();
-      const cup=.26+.055*Math.random();
+      const h=side===0 ? 1 : (side===1 ? .47 : .68)+.11*this.random();
+      const cup=.26+.055*this.random();
       const base=this.ring(.08*x,-.08,.08*z,.15,n);
       const shoulder=this.ring(.60*x+dx,h-.13,.60*z+dz,cup*.88,n);
       const lip=this.ring(.65*x+dx,h,.65*z+dz,cup,n);
       const rim=this.ring(.65*x+dx,h+.01,.65*z+dz,cup*.73,n);
       const well=this.ring(.60*x+dx,h-.24,.60*z+dz,cup*.51,n);
+      this.cap(base,this.point(.08*x,-.08,.08*z),.7,true);
       this.join(base,shoulder,.89);
       this.join(shoulder,lip,1.08);
       this.join(lip,rim,1.55);
@@ -475,13 +490,18 @@ class CoralGeometry {
   table() {
     const n=28;
     const trunk=this.ring(0,.79,0,.15,n);
-    this.join(this.ring(0,-.11,0,.19,n),trunk,.72);
+    const foot=this.ring(0,-.11,0,.19,n);
+    this.cap(foot,this.point(0,-.11,0),.6,true);
+    this.join(foot,trunk,.72);
+    if(!this.reference)this.cap(trunk,this.point(0,.79,0),.8);
     const shelf=(x,z,y,r)=>{
       const edge=a=>r*(.95+.032*Math.cos(5*a+this.rotation)+.018*Math.sin(9*a));
       const underside=this.ring(x,y-.10,z,r,n,a=>[edge(a)*.91,y-.10]);
       const lip=this.ring(x,y,z,r,n,a=>[edge(a),y+.024*Math.sin(3*a)]);
       const inner=this.ring(x,y+.04,z,.70*r,n);
-      this.join(this.ring(x,y-.25,z,.13,n),underside,.67);
+      const base=this.ring(x,y-.25,z,.13,n);
+      this.cap(base,this.point(x,y-.25,z),.55,true);
+      this.join(base,underside,.67);
       this.join(underside,lip,1.35);
       this.join(lip,inner,1.10);
       this.cap(inner,this.point(x,y+.065,z),.92);

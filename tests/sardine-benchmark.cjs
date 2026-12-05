@@ -119,6 +119,14 @@ function send(method, params = {}, sessionId) {
   if (process.argv.includes('--legacy') && !process.argv.includes('--replay') && !process.argv.includes('--ocean-replay') && !process.argv.includes('--predator-replay')) {
     await ev('fishL2.profiles.delete('+speciesKey+')');
   }
+  if (process.argv.includes('--reef-pixels')) {
+    await require('./reef-pixel-check.cjs')(ev,c,wait,port);
+    return;
+  }
+  if (process.argv.includes('--reef-l2')) {
+    await require('./reef-l2-benchmark.cjs')(ev,c);
+    return;
+  }
   if (process.argv.includes('--ground-check')) {
     console.log(await ev('('+require('./fish-ground-check.cjs').toString()+')()'));
     return;
@@ -226,7 +234,7 @@ function send(method, params = {}, sessionId) {
     return;
   }
   if (verify) {
-    console.log(await ev('(' + require('./sardine-browser-checks.cjs').toString() + ')()'));
+    console.log(await ev('(' + require('./sardine-browser-checks.cjs').toString() + ')('+process.argv.includes('--colonies')+')'));
     if (process.env.FISH_GALLERY) {
       const { data } = await c('Page.captureScreenshot', {
         format: 'png',

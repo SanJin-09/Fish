@@ -22,14 +22,11 @@ function glyphAtlas() {
   return atlas;
 }
 
-function rockGeometry() {
-  const geometry = new THREE.IcosahedronGeometry(1, 1);
-  const positions = geometry.attributes.position;
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-    const fracture = 1 + .17*Math.sin(3*x + 4*z)*Math.cos(5*y - z);
-    positions.setXYZ(i, x*fracture, Math.sign(y)*Math.abs(y)**.72*fracture, z*fracture);
-  }
+function modelGeometry(model) {
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(model.positions,3));
+  if(model.uv) geometry.setAttribute('uv',new THREE.Float32BufferAttribute(model.uv,2));
+  geometry.setIndex(model.indices);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -43,6 +40,7 @@ function setRockTransform(transform,rock) {
 
 function rockMesh(rocks, geometry, material) {
   const mesh = new THREE.InstancedMesh(geometry, material, rocks.length);
+  mesh.renderOrder=-1;
   const transform = new THREE.Object3D(), color = new THREE.Color();
   rocks.forEach((rock, i) => {
     setRockTransform(transform,rock);
@@ -52,15 +50,42 @@ function rockMesh(rocks, geometry, material) {
   return mesh;
 }
 
+// Pack full and reduced meshes in the same ascending area order. The suffix
+// of full models and prefix of reduced models form one contiguous draw range.
+function modelRanges(items,area,counts) {
+  let full=0,coarse=0;
+  return items.map(item=>{
+    const [a,b]=counts(item);
+    full+=a;coarse+=b;
+    return {area:area(item),full,coarse};
+  });
+}
+
+function selectDetail(mesh,scale,forced) {
+  const ranges=mesh.ranges,previous=mesh.reduced??0;
+  let reduced=0;
+  if(forced===1)reduced=ranges.length;
+  else if(forced==null) {
+    while(reduced<ranges.length && ReefModels.colonyLod(ranges[reduced].area,scale,reduced<previous ? 1 : 0))reduced++;
+  }
+  const full=ranges.at(-1).full,skip=ranges[reduced-1];
+  mesh.geometry.setDrawRange(skip?.full??0,full-(skip?.full??0)+(skip?.coarse??0));
+  mesh.reduced=reduced;
+  mesh.lod=reduced===ranges.length ? 1 : 0;
+}
+
 function coralMesh(colonies,material) {
   const positions=[], colors=[], kinds=[];
-  for (const colony of colonies) {
-    const kind=4+CoralColony.types.indexOf(colony.type);
-    for (const [a,b,c,color] of colony.faces) {
-      for (const p of [a,b,c]) {
-        positions.push(p.x,p.y,p.z);
-        colors.push(...color);
-        kinds.push(kind);
+  colonies=colonies.slice().sort((a,b)=>ReefModels.coralArea(a)-ReefModels.coralArea(b));
+  for(const detail of ['faces','coarseFaces']) {
+    for (const colony of colonies) {
+      const kind=4+CoralColony.types.indexOf(colony.type);
+      for (const [a,b,c,color] of colony[detail]) {
+        for (const p of [a,b,c]) {
+          positions.push(p.x,p.y,p.z);
+          colors.push(...color);
+          kinds.push(kind);
+        }
       }
     }
   }
@@ -69,13 +94,15 @@ function coralMesh(colonies,material) {
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.setAttribute('coralKind',new THREE.Float32BufferAttribute(kinds,1));
   geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry,material);
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.ranges=modelRanges(colonies,ReefModels.coralArea,c=>[3*c.faces.length,3*c.coarseFaces.length]);
+  mesh.renderOrder=-1;
+  return mesh;
 }
 
-// One folded, tapered ribbon, instanced once per leaf. Local X bends away
-// from the root, Y grows upwards and Z spans the two sides of the midrib.
 function kelpMesh(plants,material) {
-  const positions=[],colors=[],waves=[],lights=[],indices=[];
+  const positions=[],colors=[],waves=[],lights=[],indices=[],coarse=[];
+  plants=plants.slice().sort((a,b)=>ReefModels.kelpLeafArea(a)-ReefModels.kelpLeafArea(b));
   for (const plant of plants) {
     const offset=positions.length/3;
     for(const v of plant.vertices) {
@@ -85,43 +112,38 @@ function kelpMesh(plants,material) {
       lights.push(v.star?.threshold ?? 31,v.star?.speed ?? 0,v.star?.phase ?? 0);
     }
     for(const i of plant.indices) indices.push(i+offset);
+    for(const i of plant.coarseIndices)coarse.push(i+offset);
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.setAttribute('kelpWave',new THREE.Float32BufferAttribute(waves,2));
   g.setAttribute('kelpLight',new THREE.Float32BufferAttribute(lights,3));
-  g.setIndex(indices);
+  g.setIndex(indices.concat(coarse));
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.boundingSphere.radius+=.4;
-  return new THREE.Mesh(g,material);
+  const mesh=new THREE.Mesh(g,material);
+  mesh.ranges=modelRanges(plants,ReefModels.kelpLeafArea,p=>[p.indices.length,p.coarseIndices.length]);
+  mesh.renderOrder=-1;
+  return mesh;
 }
 
 function grassMesh(tufts, material) {
-  const vertices = [], uvs = [], indices = [];
-  for (let row=0; row<=8; row++) {
-    const t = row/8, width = GrassBlade.halfWidth(t);
-    for (let col=0; col<3; col++) {
-      vertices.push(GrassBlade.curve(t) + (col===1 ? width*.23 : 0),t,(col-1)*width);
-      uvs.push(col/2,t);
-    }
-    if (row===8) break;
-    for (let col=0; col<2; col++) {
-      const a = row*3+col;
-      indices.push(a,a+3,a+1,a+1,a+3,a+4);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  const geometry=modelGeometry(ReefModels.leaf);
+  // Four-section LOD indexes the same leaf, including its single sealed tip.
+  const high=ReefModels.leaf.indices, low=ReefModels.shortLeaf.indices;
+  const remap=i=>i===16 ? 32 : 8*Math.floor(i/4)+i%4;
+  geometry.setIndex([...high,...low.map(remap)]);
+  geometry.setDrawRange(0,high.length);
   const count = tufts.reduce((n,g) => n+g.blades.length,0);
   const mesh = new THREE.InstancedMesh(geometry,material,count);
+  mesh.renderOrder=-1;
   const transform = new THREE.Object3D(), color = new THREE.Color();
   let i = 0;
+  mesh.maxLeafArea=0;
   for (const tuft of tufts) for (const b of tuft.blades) {
+    mesh.maxLeafArea=Math.max(mesh.maxLeafArea,b.height*b.width);
     transform.position.set(b.x,b.y,b.z);
     transform.rotation.y = Math.atan2(b.s,b.c);
     transform.scale.set(b.bend,b.height,b.width);
@@ -153,7 +175,7 @@ export class ReefRenderer {
     this.light = {
       fishShadowMap: {value:shadowMap}, shadowGrid: {value:new THREE.Vector4()},
       shadowSlope: {value:0}, shadowTileSize: {value:FishShadows.tileSize},
-      encodeDepth: {value: false}, sunlight: {value: 1}, time: {value: 0},
+      albedoGain: {value:1}, inspect: {value:0}, legacyDecor: {value:false}, swayGain: {value:1}, sandMask: {value:false}, encodeDepth: {value: false}, sunlight: {value: 1}, time: {value: 0},
       rockTint: {value: new THREE.Vector3(...BedField.rockTint)},
       depthRange: {value: new THREE.Vector2()}, heights: {value: null},
       fieldUV: {value: new THREE.Vector4()}, heightScale: {value: new THREE.Vector2()},
@@ -167,7 +189,7 @@ export class ReefRenderer {
     this.floor.layers.enable(1);
     this.scene.add(this.floor);
     this.rockMaterial = new THREE.ShaderMaterial({...surface, defines: {ROCK: 1}});
-    this.rockGeometry = rockGeometry();
+    this.rockGeometry = modelGeometry(ReefModels.stone);
     const picker = new THREE.Mesh(this.rockGeometry,this.rockMaterial);
     const ray = new THREE.Raycaster(), normalMatrix = new THREE.Matrix3();
     this.bed.traceRock = (rock,origin,dir) => {
@@ -188,7 +210,8 @@ export class ReefRenderer {
     this.screenUniforms = {
       field: {value: this.target.texture}, time: this.light.time, sunlight: this.light.sunlight,
       sandField: {value: this.sandTarget.texture}, sandUVScale: {value: new THREE.Vector2()},
-      sandOpacity: {value:1}, hasDecor: {value:false},
+      screenExtent: {value:new THREE.Vector2()}, viewport: {value:new THREE.Vector2()}, pan: {value:new THREE.Vector2()}, zoom: {value:1},
+      combined: {value:false}, black: {value:false}, sandOpacity: {value:1}, hasDecor: {value:false},
       cells: {value: new THREE.Vector2()}, atlas: {value: glyphAtlas()}, glyphCount: {value: glyphs.length},
     };
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
@@ -203,13 +226,19 @@ export class ReefRenderer {
     const {w,h,scale,sinP,cosP,cy} = view;
     view.configureCamera(this.camera);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w,h,false);
+    // Align the canvas CSS extent with its physical backing store. A CSS
+    // stretch of even a fraction of a device pixel blends adjacent cells.
+    const width=Math.ceil(w*ratio)/ratio,height=Math.ceil(h*ratio)/ratio;
+    this.renderer.setSize(width,height,false);
+    const canvas=this.renderer.domElement;
+    canvas.style.width=width+'px';canvas.style.height=height+'px';
+    this.screenUniforms.screenExtent.value.set(width/w,height/h);
     const columns = Math.ceil(w/BedField.cellWidth), rows = Math.ceil(h/BedField.cellHeight);
-    this.target.setSize(columns,rows);
     const pitch = BedField.pixelSize;
     this.sandTarget.setSize(Math.ceil(w/pitch),Math.ceil(h/pitch));
+    this.screenUniforms.viewport.value.set(w,h);
     this.screenUniforms.sandUVScale.value.set(w/(this.sandTarget.width*pitch),h/(this.sandTarget.height*pitch));
-    this.depthBytes=new Uint8Array(columns*rows*4);
+    this.gridMode=null;
     this.eyeOffset=this.camera.near-this.camera.position.length();
     this.depthReady=false;
     this.screenUniforms.cells.value.set(columns,rows);
@@ -259,10 +288,38 @@ export class ReefRenderer {
 
   draw(now, sunlight) {
     const view = TankView.forSize();
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const ratio = window.devicePixelRatio || 1;
     if (view !== this.view || ratio !== this.ratio) this.fit(view, ratio);
-    else if (now < this.due && this.light.sunlight.value === sunlight &&
+    const fine=!!(this.bed.rocks.length || this.bed.tufts.length || this.bed.kelps.length || this.bed.corals.length) && !this.lab?.legacy;
+    const camera=FishWorld.camera;
+    const zoom=fine ? camera?.scale || 1 : 1, x=fine ? camera?.x || 0 : 0, y=fine ? camera?.y || 0 : 0;
+    this.renderer.domElement.style.transform=fine ? '' : camera?.world.style.transform || '';
+    const moved=this.zoom!==zoom || this.panX!==x || this.panY!==y;
+    if(this.gridMode!==fine) {
+      const cells=this.screenUniforms.cells.value;
+      this.target.setSize(fine ? this.sandTarget.width : cells.x,fine ? this.sandTarget.height : cells.y);
+      this.depthBytes=new Uint8Array(this.target.width*this.target.height*4);
+      this.depthReady=false;
+      this.gridMode=fine;
+    } else if (!moved && now < this.due && this.light.sunlight.value === sunlight &&
+      this.version===this.bed.version && this.grassVersion===this.bed.grassVersion &&
+      this.coralVersion===this.bed.coralVersion && this.kelpVersion===this.bed.kelpVersion &&
       (this.depthReady || !window.fishL2?.hasFish())) return;
+    this.zoom=zoom;this.panX=x;this.panY=y;
+    this.screenUniforms.pan.value.set(x,y);
+    this.screenUniforms.zoom.value=zoom;
+    // Crop the orthographic frustum to the visible screen before rasterization.
+    // Padding the right/bottom lets the viewport clip the last partial cell.
+    const cam=this.camera;
+    const setFrustum=(width,height)=>{
+      cam.left=(-x/zoom-view.cx)/view.scale;
+      cam.top=(view.cy+y/zoom)/view.scale;
+      cam.right=cam.left+width/(view.scale*zoom);
+      cam.bottom=cam.top-height/(view.scale*zoom);
+      cam.updateProjectionMatrix();
+    };
+    setFrustum(fine ? this.target.width*BedField.pixelSize : view.w,
+      fine ? this.target.height*BedField.pixelSize : view.h);
     if (this.version !== this.bed.version) {
       this.field.setRocks(this.bed.rocks);
       this.syncRocks();
@@ -282,7 +339,8 @@ export class ReefRenderer {
         this.scene.remove(this.coral);
         this.coral.geometry.dispose();
       }
-      this.coral=this.bed.corals.length ? coralMesh(this.bed.corals,this.coralMaterial) : null;
+      const classic=this.bed.corals;
+      this.coral=classic.length ? coralMesh(classic,this.coralMaterial) : null;
       if (this.coral) this.scene.add(this.coral);
       this.coralVersion=this.bed.coralVersion;
     }
@@ -295,6 +353,18 @@ export class ReefRenderer {
       if(this.kelp) this.scene.add(this.kelp);
       this.kelpVersion=this.bed.kelpVersion;
     }
+    if(this.grass) {
+      const lod=this.lab?.lod??ReefModels.leafLod(this.grass.maxLeafArea,view.scale*zoom,this.grass.lod);
+      const high=ReefModels.leaf.indices.length, low=ReefModels.shortLeaf.indices.length;
+      if(this.lab?.legacy)this.grass.geometry.setDrawRange(0,Infinity);
+      else this.grass.geometry.setDrawRange(lod ? high : 0,lod ? low : high);
+      this.grass.lod=lod;
+    }
+    for(const mesh of [this.coral,this.kelp]){
+      if(!mesh)continue;
+      selectDetail(mesh,view.scale*zoom,this.lab?.legacy ? 0 : this.lab?.lod);
+    }
+    this.light.legacyDecor.value=!!this.lab?.legacy;
     this.light.kelpNight.value=KelpCanvas.night;
     this.due = now + 100;
     this.light.sunlight.value = sunlight;
@@ -319,7 +389,7 @@ export class ReefRenderer {
     const moving=this.bed.tufts.length || this.bed.kelps.length;
     const changed=this.depthRocks!==this.version || this.depthCorals!==this.coralVersion ||
       this.depthGrass!==this.grassVersion || this.depthKelp!==this.kelpVersion;
-    if(needDepth && (!this.depthReady || moving || changed)){
+    if(needDepth && (!this.depthReady || moved || moving || changed)){
       this.light.encodeDepth.value=true;
       renderer.clear();
       renderer.render(this.scene,this.camera);
@@ -330,26 +400,26 @@ export class ReefRenderer {
       this.depthGrass=this.grassVersion;this.depthKelp=this.kelpVersion;
     }else if(!needDepth)this.depthReady=false;
     const hasDecor = !!(this.outcrops || this.grass || this.coral || this.kelp);
+    // All four brush families share the opaque surface pass with the sand.
+    // The character comparison in the lab retains its separate receiver.
+    const combined=fine;
+    this.screenUniforms.combined.value=combined;
     if (hasDecor) {
+      this.light.sandMask.value=!combined;
       renderer.clear();
       renderer.render(this.scene, this.camera);
+      this.light.sandMask.value=false;
     }
     this.screenUniforms.hasDecor.value = hasDecor;
     this.screenUniforms.sandOpacity.value = document.documentElement.dataset.water === 'color' ? .78 : 1;
-    // Pad only the last terrain row and column. The character and depth
-    // passes retain their original camera frustum and non-square grid.
-    const cam = this.camera, right = cam.right, bottom = cam.bottom;
-    cam.right += (this.sandTarget.width*BedField.pixelSize-view.w)/view.scale;
-    cam.bottom -= (this.sandTarget.height*BedField.pixelSize-view.h)/view.scale;
-    cam.updateProjectionMatrix();
-    cam.layers.set(1);
-    renderer.setRenderTarget(this.sandTarget);
-    renderer.clear();
-    renderer.render(this.scene,cam);
-    cam.layers.set(0);
-    cam.right = right;
-    cam.bottom = bottom;
-    cam.updateProjectionMatrix();
+    if(!combined){
+      setFrustum(this.sandTarget.width*BedField.pixelSize,this.sandTarget.height*BedField.pixelSize);
+      cam.layers.set(1);
+      renderer.setRenderTarget(this.sandTarget);
+      renderer.clear();
+      renderer.render(this.scene,cam);
+      cam.layers.set(0);
+    }
     renderer.setRenderTarget(null);
     renderer.clear();
     renderer.render(this.screen, this.camera);
@@ -358,7 +428,10 @@ export class ReefRenderer {
   depthAt(x,y){
     if(!this.depthReady)return Infinity;
     const w=this.target.width,h=this.target.height;
-    const i=4*((h-1-Math.floor(y*h/this.view.h))*w+Math.floor(x*w/this.view.w));
+    const col=this.gridMode ? Math.floor((x*this.zoom+this.panX)/BedField.pixelSize) : Math.floor(x*w/this.view.w);
+    const row=this.gridMode ? Math.floor((y*this.zoom+this.panY)/BedField.pixelSize) : Math.floor(y*h/this.view.h);
+    if(col<0 || row<0 || col>=w || row>=h)return Infinity;
+    const i=4*((h-1-row)*w+col);
     if(!this.depthBytes[i+3])return Infinity;
     return this.eyeOffset+(this.depthBytes[i]*256+this.depthBytes[i+1])*(this.camera.far-this.camera.near)/65535;
   }

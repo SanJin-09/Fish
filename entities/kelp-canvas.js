@@ -116,11 +116,12 @@ class ReefKelp {
   static radius=2.1;
   static rootRadius=.55;
   static minSpacing=2.5;
+  static topology=new Map(); // One immutable index layout per section count.
   static glowColor=[.025,1.35,2.8];
   static glyphs=".:(/f|)}ffH#";
   static starGlyphs="************";
 
-  constructor(p) {
+  constructor(p,reference=false) {
     this.x=p.x; this.z=p.z;
     this.y=TankView.bedHeight(p.x,p.z)-.06;
     this.radius=ReefKelp.radius;
@@ -128,7 +129,9 @@ class ReefKelp {
     this.count=20+Math.floor(Math.random()*11);
     this.step=.52+.12*Math.random();
     this.phase=Math.random()*2*Math.PI;
-    this.vertices=[]; this.indices=[]; this.stars=[];
+    this.vertices=[]; this.stars=[];
+    const cached=ReefKelp.topology.get(this.count);
+    this.indices=cached?.full??[];this.coarseIndices=cached?.coarse??[];
     const baseAngle=Math.random()*Math.PI*2;
     const centre=level=>[.21*Math.sin(baseAngle+level*.52),.15*Math.cos(baseAngle+level*.52)];
     const stem=[.30,.38,.085], olive=[.44,.56,.105], gold=[.74,.69,.17];
@@ -137,10 +140,26 @@ class ReefKelp {
     };
     let [cx,cz]=centre(0);
     let previous=ring(cx,0,cz,.18,stem);
+    // Six-sided stipe and bladders. Each blade has a closed lenticular
+    // section. The two LODs use the same animated vertices at shared stations.
+    const cap=(indices,ring,reverse)=>{
+      for(let j=1;j+1<ring.length;j++)
+        indices.push(ring[0],ring[reverse ? j+1 : j],ring[reverse ? j : j+1]);
+    };
+    const connect=(indices,a,b)=>{
+      for(let j=0;j<a.length;j++){
+        const k=(j+1)%a.length;
+        indices.push(a[j],b[j],a[k],a[k],b[j],b[k]);
+      }
+    };
+    const layouts=cached ? [] : [this.indices,this.coarseIndices];
+    const ribbon=reference ? [] : null; // Original open ribbon for the lab only.
+    for(const indices of layouts)cap(indices,previous,false);
     for (let i=0;i<this.count;i++) {
       [cx,cz]=centre(i+1);
       const top=ring(cx,i+1,cz,.125-.045*i/this.count,stem);
-      for(let j=0;j<6;j++) this.quad(previous[j],top[j],previous[(j+1)%6],top[(j+1)%6]);
+      for(const indices of layouts)connect(indices,previous,top);
+      if(ribbon)connect(ribbon,previous,top);
       previous=top;
       const a=baseAngle+i*2.62, c=Math.cos(a), s=Math.sin(a);
       const star=Math.random()<.05 ? {speed:2*Math.PI/(4+4*Math.random()),phase:Math.random()*2*Math.PI,
@@ -149,28 +168,43 @@ class ReefKelp {
       if(star) this.stars.push({...star,x:this.x+bx,y:this.y+this.step*(i+.90),z:this.z+bz});
       const middle=ring(bx,i+.90,bz,.20,gold,star);
       const bottom=this.vertex(cx,i+.55,cz,gold,star), tip=this.vertex(bx,i+1.28,bz,gold,star);
-      for(let j=0;j<6;j++) this.indices.push(bottom,middle[j],middle[(j+1)%6],middle[j],tip,middle[(j+1)%6]);
+      const bladder=indices=>{
+        for(let j=0;j<6;j++)indices.push(bottom,middle[j],middle[(j+1)%6],middle[j],tip,middle[(j+1)%6]);
+      };
+      for(const indices of layouts)bladder(indices);
+      if(ribbon)bladder(ribbon);
       const length=(.8+.49*Math.random())*(1-.36*i/this.count);
-      let last;
+      let last,coarseLast;
       for(let row=0;row<=6;row++){
         const t=row/6, width=.025+.28*Math.sin(Math.PI*t), reach=.17+t*length;
         const level=i+.95+1.10*Math.sin(t*Math.PI*.77)-.35*t;
-        const edge=[-1,0,1].map(side=>{
-          const fold=side===0 ? .20*Math.sin(Math.PI*t) : .12*side*Math.sin(3*Math.PI*t);
-          return this.vertex(cx+c*reach-s*width*side,level+fold,cz+s*reach+c*width*side,side===0 ? gold : olive);
+        const ridge=.20*Math.sin(Math.PI*t);
+        const section=[-1,0,1,0].map((side,j)=>{
+          const fold=side!==0 ? .12*side*Math.sin(3*Math.PI*t) : j===1 ? ridge : ridge-.035-.10*Math.sin(Math.PI*t);
+          return this.vertex(cx+c*reach-s*width*side,level+fold,cz+s*reach+c*width*side,j===1 ? gold : olive);
         });
-        if(last) for(let j=0;j<2;j++) this.quad(last[j],edge[j],last[j+1],edge[j+1]);
-        last=edge;
+        if(ribbon && last)for(let j=0;j<2;j++)ribbon.push(last[j],section[j],last[j+1],last[j+1],section[j],section[j+1]);
+        if(!cached){
+          if(row===0 || row===6)for(const indices of layouts)cap(indices,[section[1],section[2],section[3],section[0]],row===0);
+          // The leaf section runs in the opposite direction to a stipe ring.
+          if(last)connect(this.indices,section,last);
+          if(!(row%2)){
+            if(coarseLast)connect(this.coarseIndices,section,coarseLast);
+            coarseLast=section;
+          }
+        }
+        last=section;
       }
     }
+    for(const indices of layouts)cap(indices,previous,true);
+    if(!cached)ReefKelp.topology.set(this.count,{full:this.indices,coarse:this.coarseIndices});
+    if(ribbon)this.indices=this.coarseIndices=ribbon;
   }
 
   vertex(x,level,z,color,star) {
     return this.vertices.push({x:this.x+x,y:this.y+this.step*level,z:this.z+z,color,star,
       amplitude:.33*Math.min(1,level/3),phase:this.phase-level*KelpCanvas.phaseStep})-1;
   }
-
-  quad(a,b,c,d) { this.indices.push(a,b,c,c,b,d); }
 
   static lightFish(plants,fish,time) {
     const lights=[];

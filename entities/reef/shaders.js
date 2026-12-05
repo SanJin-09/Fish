@@ -11,6 +11,7 @@ export const surfaceVertex = `
     attribute float coralKind;
     varying float coralRow;
   #endif
+  uniform float swayGain;
   uniform vec3 rockTint;
   uniform float time;
   varying vec3 worldPoint;
@@ -19,13 +20,14 @@ export const surfaceVertex = `
   varying float eyeDepth;
   #ifdef GRASS
     varying float bladeSlope;
+    varying float crossBlade;
   #endif
   void main() {
     vec4 p = vec4(position, 1.0);
     vec3 n = normal;
     mineral = vec3(0.75,0.65,0.45);
     #ifdef KELP
-      p.xz += vec2(1.0,.32)*kelpWave.x*sin(time*2.8559933+kelpWave.y);
+      p.xz += vec2(1.0,.32)*swayGain*kelpWave.x*sin(time*2.8559933+kelpWave.y);
       mineral=color;
       sparkle=kelpNight>kelpLight.x ? .69-.31*cos(time*kelpLight.y+kelpLight.z) : 0.;
     #endif
@@ -34,16 +36,21 @@ export const surfaceVertex = `
       coralRow = coralKind;
     #endif
     #ifdef USE_INSTANCING
+      #ifdef CORAL
+        // Crown height matures; vertices embedded in the attachment surface stay fixed.
+        if(p.y<0.)p.y*=length(instanceMatrix[0].xz)/instanceMatrix[1].y;
+      #endif
       p = instanceMatrix * p;
       n = transpose(inverse(mat3(instanceMatrix))) * n;
       #ifdef GRASS
         vec3 tangent = mat3(viewMatrix*modelMatrix*instanceMatrix)*vec3(2.0*uv.y+.5655*cos(6.2832*uv.y),1.0,0.0);
+        crossBlade = uv.x;
         bladeSlope = tangent.x/max(.05,abs(tangent.y));
         vec3 root = instanceMatrix[3].xyz;
         float current = time*1.15 + root.x*.53 + root.z*.32 - uv.y*1.4;
-        p.xz += vec2(.27,.11)*sin(current)*uv.y*uv.y;
+        p.xz += vec2(.27,.11)*sin(current)*uv.y*uv.y*swayGain;
         mineral = instanceColor*mix(.52,1.18,uv.y);
-      #else
+      #elif defined(ROCK)
         mineral = instanceColor*rockTint;
       #endif
     #endif
@@ -63,6 +70,10 @@ export const surfaceFragment = `
   #ifdef CORAL
     varying float coralRow;
   #endif
+  uniform int inspect;
+  uniform float albedoGain;
+  uniform bool legacyDecor;
+  uniform bool sandMask;
   uniform bool encodeDepth;
   uniform sampler2D heights;
   uniform vec4 fieldUV;
@@ -80,6 +91,7 @@ export const surfaceFragment = `
   varying float eyeDepth;
   #ifdef GRASS
     varying float bladeSlope;
+    varying float crossBlade;
   #endif
 
   #if defined(SAND) || defined(ROCK)
@@ -144,8 +156,20 @@ export const surfaceFragment = `
       gl_FragColor = vec4(floor(packedDepth/256.0)/255.0,mod(packedDepth,256.0)/255.0,0.0,1.0);
       return;
     }
+    #ifdef SAND
+      if(sandMask){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+    #endif
     vec3 p = worldPoint;
     vec3 n = normalize(worldNormal);
+    #if defined(GRASS) || defined(ROCK) || defined(KELP) || defined(CORAL)
+      // Facet normals include non-uniform scale and the current water deformation.
+      vec3 facet=normalize(cross(dFdx(p),dFdy(p)));
+      #if defined(GRASS) || defined(KELP) || defined(CORAL)
+        if(!legacyDecor)n=facet;
+      #else
+        n=facet;
+      #endif
+    #endif
     vec3 receiver = p;
     #ifdef ROCK
       receiver.y = max(p.y,heightAt(p.xz));
@@ -183,15 +207,7 @@ export const surfaceFragment = `
     vec3 exposed = fogged*mix(1.85,1.0,sunlight);
     vec3 ink = sqrt(clamp(exposed,0.0,1.0));
     #ifdef ROCK
-      // Rock ink is sampled once per character. Integrate across its footprint
-      // so a small fish can shade a cell even when it misses the cell centre.
-      if (shadowGrid.z > 0.0) {
-        vec3 dx = dFdx(p)/3.0, dy = dFdy(p)/3.0;
-        float shade = 0.0;
-        for (int j=-1; j<=1; j++) for (int i=-1; i<=1; i++)
-          shade += fishShade(p+float(i)*dx+float(j)*dy);
-        ink *= shade/9.0;
-      }
+      ink *= fishShade(p);
     #elif defined(SAND)
       ink *= fishShade(p);
     #endif
@@ -201,6 +217,18 @@ export const surfaceFragment = `
       vec3 sand = ink*(0.33 + 0.50*density);
       gl_FragColor = vec4(floor(sand*63.0+0.5)/63.0,1.0);
       return;
+    #endif
+    #if defined(ROCK) || defined(GRASS) || defined(KELP) || defined(CORAL)
+      if(!legacyDecor) {
+        ink*=sqrt(albedoGain);
+        #ifdef GRASS
+          if(inspect==3) ink=mix(.25*ink,vec3(.94,.87,.43),1.-smoothstep(.02,.10,abs(crossBlade-.5)));
+        #endif
+        if(inspect==1) ink=.5+.5*n;
+        if(inspect==2) ink=vec3(clamp(.5+.1*(eyeDepth-.5*(depthRange.x+depthRange.y)),.04,.96));
+        gl_FragColor=vec4(floor(ink*63.+.5)/63.,250./255.);
+        return;
+      }
     #endif
     float kind = 0.0;
     #ifdef GRASS
@@ -230,6 +258,12 @@ export const asciiFragment = `
   uniform vec2 sandUVScale;
   uniform float sandOpacity;
   uniform bool hasDecor;
+  uniform vec2 screenExtent;
+  uniform vec2 viewport;
+  uniform vec2 pan;
+  uniform float zoom;
+  uniform bool black;
+  uniform bool combined;
   uniform sampler2D atlas;
   uniform vec2 cells;
   uniform float glyphCount;
@@ -240,12 +274,23 @@ export const asciiFragment = `
     return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
   }
   void main() {
-    vec2 sandUV = vec2(screenUV.x,1.0-screenUV.y)*sandUVScale;
-    vec3 sand = texture2D(sandField,vec2(sandUV.x,1.0-sandUV.y)).rgb;
-    vec4 bed = vec4(sand*sandOpacity,sandOpacity);
+    vec2 screen=vec2(screenUV.x,1.-screenUV.y)*screenExtent;
+    vec2 sandUV=screen*sandUVScale;
+    vec2 sampleUV=vec2(sandUV.x,1.-sandUV.y);
+    if(combined) {
+      vec4 sampleColor=texture2D(field,sampleUV);
+      if(sampleColor.a==1.)gl_FragColor=vec4(sampleColor.rgb*sandOpacity,sandOpacity);
+      else if(black && sampleColor.a==0.)gl_FragColor=vec4(0.,0.,0.,1.);
+      else gl_FragColor=vec4(sampleColor.rgb,1.);
+      return;
+    }
+    vec3 sand = texture2D(sandField,sampleUV).rgb;
+    vec4 bed = black ? vec4(0.,0.,0.,1.) : vec4(sand*sandOpacity,sandOpacity);
     if (!hasDecor) { gl_FragColor = bed; return; }
-    vec2 cell = screenUV*cells, index = floor(cell);
-    vec4 surface = texture2D(field,(index+0.5)/cells);
+    vec2 world=(screen*viewport-pan)/(zoom*viewport);
+    vec2 cell=vec2(world.x,1.-world.y)*cells, index=floor(cell);
+    vec4 surface=texture2D(field,(index+.5)/cells);
+    if (black && surface.a==0.) {gl_FragColor=bed;return;}
     if (surface.a == 1.0) { gl_FragColor = bed; return; }
     float code = floor(surface.a*255.0+0.5), kind = floor(code/25.0);
     float density = mod(code,25.0)/24.0;
