@@ -204,6 +204,7 @@ class ReefKelp {
       box={left:anchor.x-width/2,right:anchor.x+width/2,top:anchor.y-height,bottom:anchor.y,width,height};
     }
     return {
+      blocksFishMovement: false,
       get groupCapacity(){sync();return anchor.x>=0 && anchor.x<=lastView.w && anchor.z>=0 && anchor.z<=Depth.range ? 2 : 0;},
       get z(){sync();return anchor.z;},
       box(){sync();return box;}

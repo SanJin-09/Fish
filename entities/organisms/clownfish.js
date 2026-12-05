@@ -170,7 +170,7 @@ class Clownfish {
         if (other !== group && (other.habitat === cluster || other.destination === cluster)) occupied++;
       }
       if (occupied < cluster.groupCapacity) visible.push({ cluster, distance });
-      else if (Math.abs(Depth.dz(this, cluster)) <= Depth.halfThickness(box) + 35) full.push(box);
+      else if (cluster.blocksFishMovement !== false && Math.abs(Depth.dz(this, cluster)) <= Depth.halfThickness(box) + 35) full.push(box);
     }
     const reefs = visible.filter(site => site.cluster.preferredHabitat);
     const candidates = reefs.length ? reefs : visible;

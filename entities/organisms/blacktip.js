@@ -96,6 +96,7 @@ class Blacktip {
   blocked(x, y, { w, h } = this.footprint(this.pitch), z = this.z) {
     return y < h || y > innerHeight - h ||
       this.decorations.some(item => {
+        if (item.blocksFishMovement === false) return false;
         const b = item.box();
         if (Math.abs(z - Depth.zOf(item)) >= Depth.halfThickness(b) + this.bodyHeight * .25) return false;
         return Math.abs(wrappedDelta(x - (b.left + b.right) / 2)) < w + b.width / 2 && y + h > b.top && y - h < b.bottom;
@@ -110,6 +111,7 @@ class Blacktip {
     // reachable along the top edge at the viewport or an obstacle boundary.
     const columns = [Math.max(w, Math.min(innerWidth - w, this.x)), w, innerWidth - w];
     for (const item of this.decorations) {
+      if (item.blocksFishMovement === false) continue;
       const box = item.box();
       if (Math.abs(Depth.dz(this, item)) >= Depth.halfThickness(box) + this.bodyHeight * .25) continue;
       columns.push(box.left - w, box.right + w);

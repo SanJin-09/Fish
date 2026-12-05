@@ -5,10 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 function aquarium(height = 600) {
-  const files = ['depth', 'tank-view', 'fish-traits', 'fish-world', 'organisms/small-fish',
+  const files = ['depth', 'tank-view', 'kelp-canvas', 'fish-traits', 'fish-world', 'organisms/small-fish',
     'organisms/blacktip', 'organisms/mahi-mahi', 'organisms/grouper', 'organisms/porcupinefish'];
   const source = files.map(file => fs.readFileSync(path.join(__dirname, '../entities', file + '.js'), 'utf8')).join('\n');
-  return vm.runInNewContext(source + '\n({ TankView, Depth, FishWorld, SmallFish, Blacktip, MahiMahi, Grouper, Porcupinefish })', {
+  return vm.runInNewContext(source + '\n({ ReefKelp, TankView, Depth, FishWorld, SmallFish, Blacktip, MahiMahi, Grouper, Porcupinefish })', {
     innerWidth: 800, innerHeight: height, document: { hidden: true, addEventListener() {} },
     performance: { now: () => 1000 },
   });
@@ -20,6 +20,22 @@ test('habitat surface distance uses the nearest point of its volume on the perio
   assert.equal(Depth.boxDistance({ x: 2, y: 450, z: 94 }, plant, box), 0);
   // Beyond the nearest X, Y and Z faces by 3, 4 and 12.
   assert.equal(Depth.boxDistance({ x: 7, y: 396, z: 106 }, plant, box), 13);
+});
+
+test('kelp habitat allows fish placement and travel through its centre', () => {
+  const { Blacktip, ReefKelp } = aquarium();
+  const kelp = ReefKelp.prototype.habitat.call({ x: 0, y: 0, z: 0, radius: 1, count: 25, step: .6 });
+  const box = kelp.box();
+  const fish = Object.assign(Object.create(Blacktip.prototype), {
+    x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, z: kelp.z,
+    decorations: [kelp], pitch: 0, spawnTop: 0, bodyHeight: 12, bodyLength: 60,
+  });
+  const start = [fish.x, fish.y];
+  assert.equal(fish.blocked(fish.x, fish.y), false);
+  assert.equal(fish.place(), true);
+  assert.deepEqual([fish.x, fish.y], start);
+  fish.decorations = [{ box: () => box, z: kelp.z }];
+  assert.equal(fish.blocked(fish.x, fish.y), true);
 });
 
 test('projected depth travel on flat ground has the same speed across viewport heights', () => {

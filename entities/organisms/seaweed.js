@@ -1,4 +1,5 @@
 class SeaweedCluster extends Decoration {
+  blocksFishMovement = false;
   groupCapacity = 2;
 
   constructor({ x, heights, size }) {
@@ -41,6 +42,7 @@ class SeaweedCluster extends Decoration {
 }
 
 class GiantKelp extends Decoration {
+  blocksFishMovement = false;
   groupCapacity = 2;
 
   constructor() {
